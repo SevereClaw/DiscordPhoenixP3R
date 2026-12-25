@@ -39,11 +39,11 @@ export async function downloadSplash(mod: string, request: typeof fetch = fetch)
 
 /**
  * Starts the animation player, which ends together with Discord. Returns a function that ends it early.
- * `options` can hold --no-splash and --no-transitions.
+ * It passes `options` on when it starts the launcher.
  */
 export async function playSplash(mod: string, builds: string, options: string[] = []) {
     const splash = (await readRelease(mod).catch(() => undefined))?.splash;
-    if (process.platform !== "win32" || options.length === 2 || !splash || !existsSync(splashPath(mod, splash))) {
+    if (process.platform !== "win32" || !splash || !existsSync(splashPath(mod, splash))) {
         return () => {};
     }
     const player = spawn(splashPath(mod, splash), [builds, ...options], { detached: true, stdio: "ignore" });

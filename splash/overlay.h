@@ -1,17 +1,17 @@
-// A transparent window that Windows draws from memory, for the opening animation.
+// A transparent window that Windows draws from memory, for the opening animation and the update card.
 #pragma once
 #include "scene.h"
 
-const wchar_t windowClass[] = L"DiscordP3RSplash";
+const wchar_t windowClass[] = L"DiscordP3RSplash", offerClass[] = L"DiscordP3ROffer";
 
 class Overlay {
   public:
-    Overlay(HINSTANCE instance, POINT position, SIZE size) : position(position), size(size) {
+    Overlay(HINSTANCE instance, POINT position, SIZE size, const wchar_t *className = windowClass) : position(position), size(size) {
         BITMAPINFO info = {};
         info.bmiHeader = {sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
         bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
         previous = SelectObject(memory, bitmap);
-        window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, windowClass, L"Discord P3R", WS_POPUP,
+        window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, className, L"Discord P3R", WS_POPUP,
                                  position.x, position.y, size.cx, size.cy, nullptr, nullptr, instance, nullptr);
     }
     Overlay(const Overlay &) = delete;
@@ -24,6 +24,8 @@ class Overlay {
     }
 
     bool ready() const { return window && bitmap; }
+
+    void move(POINT place) { position = place; }
 
     template <class Draw> void present(Draw draw) {
         {

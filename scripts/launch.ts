@@ -7,7 +7,7 @@ import { parseArgs, promisify } from "node:util";
 
 import { getDesktopPackage, isArchitecture, isPlatform } from "../src/desktop/download.ts";
 import { replacedTheme } from "../src/desktop/theme/persona3r.ts";
-import { isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
+import { findRelease, isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
 import { plainText } from "./lib/progress.ts";
 import { downloadSplash, playSplash } from "./lib/splash.ts";
 import { describeError, modRevision, updateApp } from "./lib/updater.ts";
@@ -31,7 +31,7 @@ function dataDirectory() {
     return process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
 }
 
-/** Installed copies follow GitHub releases and git checkouts follow their branch. */
+/** Installed copies follow GitHub releases and git checkouts follow their branch. Returns a newly installed release. */
 async function updateMod() {
     try {
         if (isInstalled(repository)) {
@@ -40,7 +40,7 @@ async function updateMod() {
                 console.log(`Updated the mod to ${version}.`);
             }
             await downloadSplash(repository);
-            return;
+            return version;
         }
         if (!existsSync(join(repository, ".git"))) {
             return;
@@ -64,11 +64,13 @@ async function main() {
             "no-theme-pin": { type: "boolean", default: false },
             "no-splash": { type: "boolean", default: false },
             "no-transitions": { type: "boolean", default: false },
+            "no-update-notice": { type: "boolean", default: false },
+            "check-update": { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
         }
     });
     if (values.help) {
-        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash] [--no-transitions]
+        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash] [--no-transitions] [--no-update-notice]
 
 Installs or updates the patched Discord Phoenix, then starts it.
 If a new version cannot be patched, the last working version starts instead.
@@ -77,7 +79,9 @@ If a new version cannot be patched, the last working version starts instead.
 --no-mod-update does not update the mod itself.
 --no-theme-pin uses the theme chosen in Discord's settings. Persona 3 Reload is named Onyx there.
 --no-splash skips the opening animation of the installed Windows version.
---no-transitions skips the animation between pages of the installed Windows version.`);
+--no-transitions skips the animation between pages of the installed Windows version.
+--no-update-notice does not offer mod updates while Discord runs.
+--check-update offers a mod update if there is one, and then exits with code ${updateRequired}.`);
         return;
     }
 
@@ -88,13 +92,21 @@ If a new version cannot be patched, the last working version starts instead.
     }
 
     const root = resolve(values.directory);
-    const disabled = (["no-splash", "no-transitions"] as const).filter(name => values[name]).map(name => `--${name}`);
-    const splash = () => playSplash(repository, join(root, "builds"), disabled);
-    // A quick start plays the animation at once. Otherwise an update window is open, so it waits for Discord.
-    endSplash = values.quick ? await splash() : undefined;
-    if (!values["no-mod-update"]) {
-        await updateMod();
+    const options = (["no-theme-pin", "no-mod-update", "no-splash", "no-transitions", "no-update-notice"] as const)
+        .filter(name => values[name])
+        .map(name => `--${name}`);
+    const splash = (...extra: string[]) => playSplash(repository, join(root, "builds"), [...extra, ...options]);
+    if (values["check-update"]) {
+        const version = await findRelease(repository);
+        if (version) {
+            await splash("--offer", version);
+            process.exitCode = updateRequired;
+        }
+        return;
     }
+    // A quick start plays the animation at once. Otherwise an update window is open, so it waits for Discord.
+    endSplash = values.quick && !values["update-only"] ? await splash() : undefined;
+    const updated = values["no-mod-update"] ? undefined : await updateMod();
     const app = await updateApp({
         root,
         mod: await modRevision(["desktop", "native", "shared"].map(name => join(repository, "src", name))),
@@ -138,6 +150,10 @@ If a new version cannot be patched, the last working version starts instead.
     });
     await once(discord, "spawn");
     discord.unref();
+    if (updated) {
+        // The running player still belongs to the previous version.
+        await splash("--replace");
+    }
 }
 
 main().catch(error => {

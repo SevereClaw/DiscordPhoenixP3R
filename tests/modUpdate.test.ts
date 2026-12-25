@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { updateFromRelease } from "../scripts/lib/modUpdate.ts";
+import { findRelease, updateFromRelease } from "../scripts/lib/modUpdate.ts";
 
 let root: string;
 let mod: string;
@@ -40,6 +40,12 @@ test("replaces the mod with a newer release", async () => {
     assert.equal(await readFile(join(mod, "scripts", "launch.ts"), "utf8"), "new");
     assert.ok(!existsSync(join(mod, "removed.ts")));
     assert.ok(!existsSync(`${mod}.old`));
+});
+
+test("finds a newer release without installing it", async () => {
+    assert.equal(await findRelease(mod, github("1.10.0")), "1.10.0");
+    assert.equal(await findRelease(mod, github("1.9.0")), undefined);
+    assert.equal(await installed(), "1.9.0");
 });
 
 test("ignores the same, older and missing releases", async () => {

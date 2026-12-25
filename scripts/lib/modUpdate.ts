@@ -22,14 +22,20 @@ function isNewer(version: string, installed: string) {
     return index >= 0 && parts[index] > current[index];
 }
 
-/** Replaces an installed mod with the latest GitHub release. Returns the new version, if there is one. */
-export async function updateFromRelease(mod: string, request: typeof fetch = fetch) {
+/** Returns the version of the latest GitHub release if it is newer than the installed mod. */
+export async function findRelease(mod: string, request: typeof fetch = fetch) {
     const { version: installed } = JSON.parse(await readFile(join(mod, "release.json"), "utf8")) as Release;
 
     // The redirect names the latest version without spending GitHub's API rate limit.
     const latest = await request(`${releases}/latest`, { redirect: "manual", signal: AbortSignal.timeout(5000) });
     const version = /\/tag\/v(\d+\.\d+\.\d+)$/.exec(latest.headers.get("location") ?? "")?.[1];
-    if (!version || !isNewer(version, installed)) {
+    return version && isNewer(version, installed) ? version : undefined;
+}
+
+/** Replaces an installed mod with the latest GitHub release. Returns the new version, if there is one. */
+export async function updateFromRelease(mod: string, request: typeof fetch = fetch) {
+    const version = await findRelease(mod, request);
+    if (!version) {
         return;
     }
 

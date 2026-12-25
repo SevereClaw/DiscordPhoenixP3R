@@ -1,18 +1,32 @@
-// Usage: splash.exe BUILDS_DIRECTORY [--no-splash] [--no-transitions]
+// Usage: splash.exe BUILDS_DIRECTORY [--offer VERSION | --replace] [OPTIONS OF THE LAUNCHER]
 // Plays the opening animation until a window of a program inside BUILDS_DIRECTORY appears.
 // Then stays until that program ends, and plays a transition whenever it opens another page.
+// Now and then it asks the launcher for a new version, which starts this program with --offer to show a card.
+#include "icon.h"
+#include "offer.h"
 #include "overlay.h"
 #include "page.h"
 #include "transition.h"
+#include <memory>
 #include <shellapi.h>
 #include <string>
 #include <timeapi.h>
+#include <tlhelp32.h>
+#include <vector>
 
 namespace {
-const double splashTimeout = 25, searchTimeout = 60;
+const double splashTimeout = 25, searchTimeout = 60, updateInterval = 30 * 60;
+const DWORD updateFound = 10;
 HINSTANCE instance;
-std::wstring builds;
-bool skipped = false, quitting = false;
+std::wstring builds, root, options;
+bool splash = true, transitions = true, notices = true, skipped = false, quitting = false;
+
+bool belongsToDiscord(HANDLE process) {
+    wchar_t path[2048];
+    DWORD length = 2048;
+    return QueryFullProcessImageNameW(process, 0, path, &length) && length > builds.size() &&
+           CompareStringOrdinal(path, (int)builds.size(), builds.c_str(), (int)builds.size(), TRUE) == CSTR_EQUAL;
+}
 
 bool isDiscord(HWND window) {
     RECT area;
@@ -25,10 +39,7 @@ bool isDiscord(HWND window) {
     if (!process) {
         return false;
     }
-    wchar_t path[2048];
-    DWORD length = 2048;
-    bool result = QueryFullProcessImageNameW(process, 0, path, &length) && length > builds.size() &&
-                  CompareStringOrdinal(path, (int)builds.size(), builds.c_str(), (int)builds.size(), TRUE) == CSTR_EQUAL;
+    bool result = belongsToDiscord(process);
     CloseHandle(process);
     return result;
 }
@@ -280,10 +291,49 @@ class Watcher {
     }
 };
 
+/** Starts a program without a console window. Returns its process, or null. */
+HANDLE run(std::wstring command) {
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process;
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, root.c_str(), &startup, &process)) {
+        return nullptr;
+    }
+    CloseHandle(process.hThread);
+    return process.hProcess;
+}
+
+/** Asks the launcher for a new version of the mod every half an hour, until it has offered one. */
+class UpdateCheck {
+  public:
+    ~UpdateCheck() { CloseHandle(process); }
+
+    void look() {
+        if (process) {
+            DWORD code;
+            if (WaitForSingleObject(process, 0) != WAIT_TIMEOUT) {
+                done = GetExitCodeProcess(process, &code) && code == updateFound;
+                CloseHandle(process);
+                process = nullptr;
+            }
+        } else if (notices && !done && now() - checked > updateInterval) {
+            checked = now();
+            process = run(L"\"" + root + L"runtime\\node.exe\" \"" + root + L"mod\\scripts\\launch.ts\" --directory \"" +
+                          root.substr(0, root.size() - 1) + L"\" --check-update" + options);
+        }
+    }
+
+  private:
+    HANDLE process = nullptr;
+    double checked = now();
+    bool done = false;
+};
+
 void watchDiscord() {
     HANDLE process = nullptr;
     HWND known = nullptr;
-    Watcher watcher;
+    std::unique_ptr<Watcher> watcher(transitions ? new Watcher : nullptr);
+    UpdateCheck update;
     double searching = now();
     while (!quitting) {
         if (!process) {
@@ -291,6 +341,7 @@ void watchDiscord() {
                 DWORD id;
                 GetWindowThreadProcessId(window, &id);
                 process = OpenProcess(SYNCHRONIZE, FALSE, id);
+                setWindowIcon(instance, window);
             }
             if (!process && now() - searching > searchTimeout) {
                 return;
@@ -302,20 +353,161 @@ void watchDiscord() {
             searching = now();
         }
 
+        if (process) {
+            update.look();
+        }
+
         HWND window = GetForegroundWindow();
         int rest = 250;
-        if (process && window && (window == known || isDiscord(window))) {
+        if (watcher && process && window && (window == known || isDiscord(window))) {
             known = window;
-            rest = watcher.look(window);
-        } else {
+            rest = watcher->look(window);
+        } else if (watcher) {
             known = nullptr;
-            watcher.forget();
+            watcher->forget();
         }
         MsgWaitForMultipleObjects(0, nullptr, FALSE, rest, QS_ALLINPUT);
         dispatchMessages();
     }
     if (process) {
         CloseHandle(process);
+    }
+}
+
+std::vector<HANDLE> discordProcesses() {
+    std::vector<HANDLE> processes;
+    HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    PROCESSENTRY32W entry;
+    entry.dwSize = sizeof(entry);
+    for (BOOL found = Process32FirstW(all, &entry); found && processes.size() < MAXIMUM_WAIT_OBJECTS; found = Process32NextW(all, &entry)) {
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, entry.th32ProcessID);
+        if (process && belongsToDiscord(process)) {
+            processes.push_back(process);
+        } else if (process) {
+            CloseHandle(process);
+        }
+    }
+    CloseHandle(all);
+    return processes;
+}
+
+bool discordRuns() {
+    std::vector<HANDLE> processes = discordProcesses();
+    for (HANDLE process : processes) {
+        CloseHandle(process);
+    }
+    return !processes.empty();
+}
+
+/** Closing its window only hides Discord, so this ends it like Windows does when it shuts down. */
+void endDiscord() {
+    EnumWindows(
+        [](HWND window, LPARAM) -> BOOL {
+            DWORD id;
+            GetWindowThreadProcessId(window, &id);
+            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+            if (process && belongsToDiscord(process)) {
+                DWORD_PTR answer;
+                SendMessageTimeoutW(window, WM_QUERYENDSESSION, 0, ENDSESSION_CLOSEAPP, SMTO_ABORTIFHUNG, 1000, &answer);
+                SendMessageTimeoutW(window, WM_ENDSESSION, TRUE, ENDSESSION_CLOSEAPP, SMTO_ABORTIFHUNG, 1000, &answer);
+            }
+            CloseHandle(process);
+            return TRUE;
+        },
+        0);
+    std::vector<HANDLE> processes = discordProcesses();
+    if (!processes.empty()) {
+        WaitForMultipleObjects((DWORD)processes.size(), processes.data(), TRUE, 4000);
+    }
+    for (HANDLE process : processes) {
+        TerminateProcess(process, 0);
+        WaitForSingleObject(process, 2000);
+        CloseHandle(process);
+    }
+}
+
+/** Whether a full-screen game, a presentation or the lock screen is in front. */
+bool isBusy() {
+    QUERY_USER_NOTIFICATION_STATE state;
+    return SUCCEEDED(SHQueryUserNotificationState(&state)) &&
+           (state == QUNS_NOT_PRESENT || state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE);
+}
+
+/** Shows the card until the user answers or Discord ends. */
+offer::Button askForUpdate(const std::wstring &version) {
+    HDC screen = GetDC(nullptr);
+    float scale = GetDeviceCaps(screen, LOGPIXELSX) / 96.f;
+    ReleaseDC(nullptr, screen);
+    RECT work;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    SIZE size = {(LONG)(offer::width * scale), (LONG)(offer::height * scale)};
+    POINT place = {work.right - size.cx - (LONG)(12 * scale), work.bottom - size.cy - (LONG)(12 * scale)};
+    Overlay overlay(instance, place, size, offerClass);
+    double start = now(), checked = start;
+    while (overlay.ready() && !quitting) {
+        double time = now() - start, away = 1 - scene::easeOut(scene::clamp(time / .45));
+        overlay.move({place.x + (LONG)(away * (size.cx + 12 * scale)), place.y});
+        POINT cursor;
+        GetCursorPos(&cursor);
+        offer::Button hovered = offer::buttonAt((cursor.x - place.x) / scale, (cursor.y - place.y) / scale);
+        overlay.present([&](Gdiplus::Graphics &graphics) {
+            graphics.ScaleTransform(scale, scale);
+            offer::draw(graphics, version, hovered, time);
+        });
+        dispatchMessages();
+        if (skipped && hovered != offer::Button::none) {
+            return hovered;
+        }
+        skipped = false;
+        if (now() - checked > 2) {
+            checked = now();
+            if (!discordRuns()) {
+                break;
+            }
+        }
+        Sleep(16);
+    }
+    return offer::Button::later;
+}
+
+void offerUpdate(const std::wstring &version) {
+    CreateMutexW(nullptr, FALSE, L"DiscordP3ROffer");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        return;
+    }
+    while (isBusy()) {
+        if (!discordRuns()) {
+            return;
+        }
+        Sleep(3000);
+    }
+    if (askForUpdate(version) != offer::Button::update) {
+        return;
+    }
+    // Discord stays open during the download. The launcher shows its own window if something fails.
+    std::wstring launcher = L"\"" + root + L"Discord P3R.exe\"";
+    HANDLE process = run(launcher + L" --update-only" + options);
+    DWORD code = 1;
+    if (process) {
+        WaitForSingleObject(process, INFINITE);
+        GetExitCodeProcess(process, &code);
+        CloseHandle(process);
+    }
+    if (code == 0) {
+        endDiscord();
+        CloseHandle(run(launcher + options));
+    }
+}
+
+/** Ends the players of earlier starts, which can belong to an older version. */
+void endOtherPlayers() {
+    for (int attempt = 0; attempt < 30; attempt++) {
+        HWND window = FindWindowW(windowClass, nullptr);
+        if (!window) {
+            return;
+        }
+        PostMessageW(window, WM_CLOSE, 0, 0);
+        Sleep(100);
     }
 }
 } // namespace
@@ -328,18 +520,28 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     }
     instance = handleOfInstance;
     builds = std::wstring(arguments[1]) + L"\\";
-    bool splash = true, transitions = true;
+    root = builds.substr(0, builds.find_last_of(L"\\/", builds.size() - 2) + 1);
+    bool replace = false;
+    std::wstring version;
     for (int index = 2; index < count; index++) {
-        splash &= wcscmp(arguments[index], L"--no-splash") != 0;
-        transitions &= wcscmp(arguments[index], L"--no-transitions") != 0;
+        std::wstring argument = arguments[index];
+        if (argument == L"--offer" && index + 1 < count) {
+            version = arguments[++index];
+        } else if (argument == L"--replace") {
+            replace = true;
+        } else {
+            options += L" " + argument;
+            splash &= argument != L"--no-splash";
+            transitions &= argument != L"--no-transitions";
+            notices &= argument != L"--no-update-notice" && argument != L"--no-mod-update";
+        }
     }
 
     // Respect "Animation effects" in Windows settings.
     BOOL animations = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-    if (!animations) {
-        return 0;
-    }
+    splash = splash && animations && !replace;
+    transitions = transitions && animations;
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     WNDCLASSW type = {};
@@ -347,15 +549,24 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     type.hInstance = instance;
     type.hCursor = LoadCursorW(nullptr, (PCWSTR)IDC_ARROW);
     type.lpszClassName = windowClass;
+    if (!version.empty()) {
+        type.lpszClassName = offerClass;
+    } else {
+        endOtherPlayers();
+    }
     RegisterClassW(&type);
     // Lets the launcher and the installer ask this program to end at any time.
-    CreateWindowExW(WS_EX_TOOLWINDOW, windowClass, L"Discord P3R", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+    CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"Discord P3R", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token;
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
         return 1;
     }
 
+    if (!version.empty()) {
+        offerUpdate(version);
+        return 0;
+    }
     // Do not cover a Discord that is already open.
     if (splash && !findDiscord()) {
         // Without this Windows rounds every pause up to 16 ms, which halves the frame rate.
@@ -363,11 +574,12 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
         playSplash();
         timeEndPeriod(1);
     }
-    if (transitions && !quitting) {
-        CreateMutexW(nullptr, FALSE, L"DiscordP3RTransitions");
-        if (GetLastError() != ERROR_ALREADY_EXISTS) {
-            watchDiscord();
+    if (!quitting) {
+        std::wstring icon = writeIcon(instance, root);
+        if (!icon.empty() && SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+            updateShortcuts(root, icon);
         }
+        watchDiscord();
     }
     return 0;
 }
