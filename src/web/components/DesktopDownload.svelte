@@ -8,6 +8,7 @@
     let platform = $state<DesktopRequest["platform"]>("linux");
     let arch = $state<DesktopRequest["arch"]>("x64");
     let experiments = $state(true);
+    let theme = $state(true);
     let status = $state("");
     let error = $state("");
     let warnings = $state<string[]>([]);
@@ -54,7 +55,7 @@
                 error = event.message || "The desktop download worker stopped.";
                 finish();
             };
-            worker.postMessage({ platform, arch, experiments } satisfies DesktopRequest);
+            worker.postMessage({ platform, arch, experiments, theme } satisfies DesktopRequest);
         } catch (cause) {
             error = cause instanceof Error ? cause.message : "Could not start the desktop download.";
             finish();
@@ -89,9 +90,13 @@
         </label>
     </div>
 
-    <label class="experiments-option">
+    <label class="build-option">
         <input type="checkbox" bind:checked={experiments} disabled={!!status} />
         Enable Discord Experiments
+    </label>
+    <label class="build-option">
+        <input type="checkbox" bind:checked={theme} disabled={!!status} />
+        Replace the Onyx theme with Persona 3 Reload
     </label>
 
     <div>
@@ -132,7 +137,7 @@
 </form>
 
 <style>
-    .experiments-option {
+    .build-option {
         display: flex;
         align-items: center;
     }

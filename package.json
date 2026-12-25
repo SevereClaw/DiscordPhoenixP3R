@@ -1,5 +1,5 @@
 {
-    "name": "discord-phoenix-patcher",
+    "name": "discord-phoenix-p3r",
     "private": true,
     "packageManager": "pnpm@12.18.0",
     "type": "module",
@@ -7,12 +7,14 @@
         "dev": "astro dev",
         "build": "pnpm generate-types && astro build",
         "preview": "wrangler dev",
+        "start": "node scripts/launch.ts",
         "patch-desktop": "node scripts/patchDesktop.ts",
         "patch-apk": "node scripts/patchAndroid.ts",
         "patch-experiments": "node scripts/patchExperimentSettings.ts",
         "deploy": "pnpm build && wrangler deploy",
         "generate-types": "wrangler types",
-        "test": "pnpm check && pnpm fmt:check",
+        "test": "pnpm check && pnpm fmt:check && pnpm test:unit",
+        "test:unit": "node --test tests/*.test.ts",
         "check": "pnpm generate-types && astro check",
         "fmt": "oxfmt --write",
         "fmt:check": "oxfmt --check"
@@ -35,13 +37,13 @@
     "description": "A web tool to get a working Discord Phoenix build for both desktop and Android platforms.",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/Vendicated/DiscordPhoenixPatcher.git"
+        "url": "git+https://github.com/SevereClaw/DiscordPhoenixP3R.git"
     },
     "keywords": [],
     "author": "",
     "license": "ISC",
     "bugs": {
-        "url": "https://github.com/Vendicated/DiscordPhoenixPatcher/issues"
+        "url": "https://github.com/SevereClaw/DiscordPhoenixP3R/issues"
     },
-    "homepage": "https://github.com/Vendicated/DiscordPhoenixPatcher#readme"
+    "homepage": "https://github.com/SevereClaw/DiscordPhoenixP3R#readme"
 }

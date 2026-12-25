@@ -5,6 +5,7 @@ export interface DesktopRequest {
     platform: keyof typeof platforms;
     arch: keyof typeof architectures;
     experiments: boolean;
+    theme: boolean;
 }
 
 export type DesktopMessage =
@@ -30,6 +31,7 @@ self.onmessage = async ({ data }: MessageEvent<DesktopRequest>) => {
         const zip = await desktopZip(response.body, data.platform, data.arch, {
             compress: false,
             experiments: data.experiments,
+            theme: data.theme,
             onProgress: ({ status }) => {
                 self.postMessage({ status } satisfies DesktopMessage);
             },

@@ -1,59 +1,47 @@
-# [Discord Phoenix Patcher](https://discord-phoenix-patcher.vendicated.workers.dev/)
+# Discord Phoenix P3R
 
-A tool to get a working Discord Phoenix build for both desktop and Android platforms.
+[Русская версия](README.ru.md)
 
-It downloads Phoenix from Discord's server, then applies a patch to remove the account access gate. The Phoenix build is otherwise identical to the official Discord release, apart from a small compatibility provider that restores Android rich presence (Discord's RPC service still reads a cache the Phoenix client no longer fills on fresh installs).
+A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color theme and automatic updates. It is a fork of [Discord Phoenix Patcher](https://github.com/Vendicated/DiscordPhoenixPatcher) by Vendicated, which does the hard part of getting Phoenix to run.
 
-## Website
+- **Persona 3 Reload theme.** Deep Dark Hour navy, menu blue and cyan accents. It replaces the Onyx theme. Light, Ash and Dark stay as they are.
+- **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
+- **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
 
-You can use the live instance at https://discord-phoenix-patcher.vendicated.workers.dev/
-
-Or run it yourself with
-
-```sh
-pnpm dev
-```
-
-## Run the patcher locally
+## Install
 
 1. Install [Node.js](https://nodejs.org/en/download) 24 or newer.
-2. Download the [source code](https://github.com/Vendicated/DiscordPhoenixPatcher/archive/refs/heads/main.zip) and extract it.
-3. Open a terminal in the extracted folder.
+2. Clone this repository with Git, or choose **Code → Download ZIP** and extract it.
 
-### Building for Desktop
+    ```sh
+    git clone https://github.com/SevereClaw/DiscordPhoenixP3R.git
+    ```
 
-Run the following command. Once done, it will print the folder containing the built app. Move this to a place you can remember, but keep all files together! Open the app by running the appropriate executable for your platform.
+3. Start Discord with the file for your system:
+    - Windows: `discord-p3r.cmd`
+    - Linux and macOS: `./discord-p3r.sh`
 
-```sh
-node scripts/patchDesktop.ts
-```
+The first start downloads about 250–370 MB. Always start Discord with this file, because the app does not update on its own.
 
-The desktop patcher enables Experiments in Settings by default. Uncheck the option on the website or pass `--no-experiments` in the CLI to skip it. If the Experiments patch fails, the build continues and shows a warning.
+A cloned copy also runs `git pull` on start to receive fixes for the mod itself. With the ZIP, download a new one when a Discord update stops working.
 
-| Platform | Executable inside the output directory |
-| -------- | -------------------------------------- |
-| Linux    | `DiscordDevelopment`                   |
-| macOS    | `Discord Development.app`              |
-| Windows  | `DiscordDevelopment.exe`               |
+## Options
 
-To patch an already downloaded `full.distro` instead of downloading it again (works offline):
+| Option             | Effect                                                          |
+| ------------------ | --------------------------------------------------------------- |
+| `--no-theme-pin`   | Use the theme from Discord's settings. P3R is named Onyx there. |
+| `--no-mod-update`  | Do not run `git pull` for the mod.                              |
+| `--update-only`    | Update without starting Discord.                                |
+| `--directory PATH` | Keep the app somewhere else.                                    |
 
-```sh
-node scripts/patchDesktop.ts --input full.distro --sha256 sha256-... --output discord-phoenix
-```
+The login screen always uses Discord's own dark theme. Persona 3 Reload appears after you log in.
 
-### Enabling Experiments
+To change the colors, edit [`src/desktop/theme/persona3r.ts`](src/desktop/theme/persona3r.ts). The next start rebuilds the app with them.
 
-You can also just enable experiments without patching the gate. This is useful if you already have Phoenix access and just want to enable Experiments.
+## Other tools
 
-```sh
-node scripts/patchExperimentSettings.ts ./DiscordPhoenix.AppImage ./output
-```
+The original commands still work: `node scripts/patchDesktop.ts` builds the app once (`--no-theme` skips the theme), and `node scripts/patchAndroid.ts` builds for Android, without the theme. See the [original README](https://github.com/Vendicated/DiscordPhoenixPatcher#readme) for details.
 
-### Building for Android
+## Disclaimer
 
-Run the following command. Adjust the architecture, density, package name, and output file as needed.
-
-```sh
-node scripts/patchAndroid.ts --architecture arm64_v8a --density xxhdpi --language en --package com.discord.phoenix --output phoenix.apk
-```
+This is an unofficial fan project, not affiliated with Discord, ATLUS or SEGA. It contains no files from Discord or the game: the app is downloaded from Discord's server to your computer and patched there. Modified clients are against Discord's Terms of Service, so use it at your own risk. Please do not report bugs of the modified app to Discord.

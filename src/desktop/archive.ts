@@ -4,6 +4,7 @@ import type { Progress } from "../shared/progress.ts";
 import { compressFile, type Entry, pack, storeFile } from "../shared/zip.ts";
 import type { architectures, platforms } from "./download.ts";
 import { patchExperimentSettings } from "./experiments/settings.ts";
+import { patchTheme } from "./theme/patch.ts";
 
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
@@ -18,6 +19,7 @@ const hostAbi = {
 
 export interface DesktopPatchOptions {
     experiments?: boolean;
+    theme?: boolean;
     onProgress?: (progress: Progress) => void;
     onWarning?: (message: string) => void;
 }
@@ -99,7 +101,7 @@ export async function* desktopFiles(
     tar: Blob | ReadableStream<Bytes>,
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
-    { experiments = true, onProgress, onWarning }: DesktopPatchOptions = {}
+    { experiments = true, theme = true, onProgress, onWarning }: DesktopPatchOptions = {}
 ) {
     const executablePaths = executables[platform];
     const names = new Set<string>();
@@ -159,6 +161,15 @@ export async function* desktopFiles(
                     } catch (error) {
                         const reason = error instanceof Error ? error.message : String(error);
                         onWarning?.(`Could not enable Experiments in ${name}. ${reason}`);
+                    }
+                }
+                if (theme) {
+                    onProgress?.({ status: "Applying the Persona 3 Reload theme…", completed: start, total });
+                    try {
+                        patchTheme(bytes);
+                    } catch (error) {
+                        const reason = error instanceof Error ? error.message : String(error);
+                        onWarning?.(`Could not apply the Persona 3 Reload theme to ${name}. ${reason}`);
                     }
                 }
                 let position = 0;

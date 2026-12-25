@@ -125,18 +125,20 @@ async function main() {
             output: { type: "string" },
             force: { type: "boolean", short: "f", default: false },
             "no-experiments": { type: "boolean" },
+            "no-theme": { type: "boolean" },
             help: { type: "boolean", short: "h" }
         }
     });
     if (values.help) {
         console.log(
             `
-Usage: pnpm patch-desktop [--input FILE.distro] [--sha256 HASH] [--platform linux|osx|win] [--architecture x64|arm64] [--output PATH] [--force|-f] [--no-experiments]
+Usage: pnpm patch-desktop [--input FILE.distro] [--sha256 HASH] [--platform linux|osx|win] [--architecture x64|arm64] [--output PATH] [--force|-f] [--no-experiments] [--no-theme]
 
 Without --input, downloads the latest Phoenix build for this computer's platform and architecture.
 With --input, patches an already downloaded full.distro archive instead, which also works offline.
 --sha256 accepts a hex digest or an SRI hash (sha256-…) and verifies the input archive.
 --no-experiments skips the optional patch that enables Experiments in Settings.
+--no-theme keeps Discord's original Midnight theme instead of Persona 3 Reload.
 Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
 --force, -f replaces the existing output ZIP or the entire output directory.`.trim()
         );
@@ -216,6 +218,7 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
         const tar = await openAsBlob(tarPath);
         const options: DesktopPatchOptions = {
             experiments: !values["no-experiments"],
+            theme: !values["no-theme"],
             onProgress: progress.update,
             onWarning(message) {
                 progress.clear();
