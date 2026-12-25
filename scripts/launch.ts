@@ -63,11 +63,12 @@ async function main() {
             "no-mod-update": { type: "boolean", default: false },
             "no-theme-pin": { type: "boolean", default: false },
             "no-splash": { type: "boolean", default: false },
+            "no-transitions": { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
         }
     });
     if (values.help) {
-        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash]
+        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash] [--no-transitions]
 
 Installs or updates the patched Discord Phoenix, then starts it.
 If a new version cannot be patched, the last working version starts instead.
@@ -75,7 +76,8 @@ If a new version cannot be patched, the last working version starts instead.
 --quick exits with code ${updateRequired} instead of installing an update.
 --no-mod-update does not update the mod itself.
 --no-theme-pin uses the theme chosen in Discord's settings. Persona 3 Reload is named Onyx there.
---no-splash skips the opening animation of the installed Windows version.`);
+--no-splash skips the opening animation of the installed Windows version.
+--no-transitions skips the animation between pages of the installed Windows version.`);
         return;
     }
 
@@ -86,7 +88,8 @@ If a new version cannot be patched, the last working version starts instead.
     }
 
     const root = resolve(values.directory);
-    const splash = () => (values["no-splash"] ? () => {} : playSplash(repository, join(root, "builds")));
+    const disabled = (["no-splash", "no-transitions"] as const).filter(name => values[name]).map(name => `--${name}`);
+    const splash = () => playSplash(repository, join(root, "builds"), disabled);
     // A quick start plays the animation at once. Otherwise an update window is open, so it waits for Discord.
     endSplash = values.quick ? await splash() : undefined;
     if (!values["no-mod-update"]) {

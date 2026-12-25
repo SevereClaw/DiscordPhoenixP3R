@@ -54,6 +54,7 @@ Section
     ; Unpacked Discord plus the downloaded archive.
     AddSize 900000
     SetOutPath "$INSTDIR"
+    !insertmacro ClosePlayer
     RMDir /r "$INSTDIR\mod"
     RMDir /r "$INSTDIR\runtime"
     File /r "${OUTPUT}\mod"
@@ -92,6 +93,7 @@ Section "Uninstall"
             Abort
         ${EndIf}
     ${EndIf}
+    !insertmacro ClosePlayer
     RMDir /r "$INSTDIR\builds.old"
     RMDir /r "$INSTDIR\mod"
     RMDir /r "$INSTDIR\mod.new"

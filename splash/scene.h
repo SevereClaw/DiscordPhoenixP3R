@@ -1,14 +1,15 @@
-// Draws one frame of the opening animation. All artwork is original and drawn in code.
+// Draws the frames of both animations. All artwork is original and drawn in code.
 #pragma once
 #include <windows.h>
 #include <gdiplus.h>
 #include <math.h>
+#include <vector>
 
 namespace scene {
 using namespace Gdiplus;
 
 const float width = 800, height = 440;
-const double introLength = 2.1, outroLength = 0.45;
+const double introLength = 2.1, outroLength = 0.45, transitionLength = 0.46;
 const double pi = 3.14159265358979;
 
 struct Glyph {
@@ -193,4 +194,64 @@ inline void draw(Graphics &g, double time, double outro) {
     edge.SetLineJoin(LineJoinMiter);
     g.DrawPolygon(&edge, panel, 4);
 }
+
+/** Slanted bands sweep over a page that was just opened. */
+class Transition {
+  public:
+    Transition(int width, int height, float scale)
+        : width(width), height(height), scale(scale), lean(height * .32f), main(width * .42f), length((int)(main + 190 * scale)) {
+        // Every row shows the same bands at another offset, so they are drawn once for each quarter of a pixel.
+        for (int step = 0; step < steps; step++) {
+            row[step].resize(length);
+            Bitmap bitmap(length, 1, length * 4, PixelFormat32bppPARGB, (BYTE *)row[step].data());
+            Graphics g(&bitmap);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetPixelOffsetMode(PixelOffsetModeHalf);
+            g.TranslateTransform((float)step / steps, 0);
+            auto band = [&](float left, float thickness, const Brush &brush) { g.FillRectangle(&brush, left, -1.f, thickness, 3.f); };
+            auto line = [&](float left, float thickness, Color color) { band(left, thickness, SolidBrush(color)); };
+            float start = 122 * scale, end = start + main;
+            line(2 * scale, 10 * scale, rgba(0x45d9ff, .9));
+            line(38 * scale, 46 * scale, rgba(0x1a5cff, .8));
+            line(100 * scale, 8 * scale, rgba(0xffffff, .95));
+            LinearGradientBrush sea(PointF(start - 1, 0), PointF(end + 1, 0), rgba(0x030d33, .96), rgba(0x1a5cff, .96));
+            band(start, main, sea);
+            line(start + main * .3f, main * .16f, rgba(0x45d9ff, .22));
+            line(end, 26 * scale, rgba(0x45d9ff));
+            line(end + 26 * scale, 12 * scale, rgba(0xffffff));
+            line(end + 56 * scale, 6 * scale, rgba(0x7eeaff, .9));
+        }
+    }
+
+    /** Draws into transparent `pixels`, which `g` also draws to. */
+    void draw(Graphics &g, DWORD *pixels, double time) const {
+        double progress = clamp(time / transitionLength);
+        // The bands start outside the left edge and end outside the right edge.
+        float left = -(length + lean) + (float)(progress * progress * (3 - 2 * progress)) * (width + length + lean);
+        for (int y = 0; y < height; y++) {
+            float offset = left + lean * (1 - (float)y / height);
+            int whole = (int)floorf(offset), step = (int)((offset - whole) * steps);
+            int from = whole < 0 ? -whole : 0, to = whole + length > width ? width - whole : length;
+            if (from < to) {
+                memcpy(pixels + (size_t)y * width + whole + from, row[step].data() + from, (to - from) * sizeof(DWORD));
+            }
+        }
+
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        for (int index = 0; index < 14; index++) {
+            float radius = (4 + (float)fmod(index * 5.3, 15)) * scale;
+            float y = (float)fmod(1.1 + index * .618034 - progress * .25, 1);
+            float x = left + 122 * scale + lean * (1 - y) + main * (.12f + .76f * (float)fmod(index * .37, 1));
+            Pen bubble(rgba(0xbdf3ff, .7), 2 * scale);
+            g.DrawEllipse(&bubble, x - radius, y * height - radius, radius * 2, radius * 2);
+        }
+    }
+
+  private:
+    static const int steps = 4;
+    int width, height;
+    float scale, lean, main;
+    int length;
+    std::vector<DWORD> row[steps];
+};
 } // namespace scene

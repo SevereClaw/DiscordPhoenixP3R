@@ -37,13 +37,16 @@ export async function downloadSplash(mod: string, request: typeof fetch = fetch)
     await rename(`${path}.tmp`, path);
 }
 
-/** Starts the opening animation, which ends by itself. Returns a function that ends it early. */
-export async function playSplash(mod: string, builds: string) {
+/**
+ * Starts the animation player, which ends together with Discord. Returns a function that ends it early.
+ * `options` can hold --no-splash and --no-transitions.
+ */
+export async function playSplash(mod: string, builds: string, options: string[] = []) {
     const splash = (await readRelease(mod).catch(() => undefined))?.splash;
-    if (process.platform !== "win32" || !splash || !existsSync(splashPath(mod, splash))) {
+    if (process.platform !== "win32" || options.length === 2 || !splash || !existsSync(splashPath(mod, splash))) {
         return () => {};
     }
-    const player = spawn(splashPath(mod, splash), [builds], { detached: true, stdio: "ignore" });
+    const player = spawn(splashPath(mod, splash), [builds, ...options], { detached: true, stdio: "ignore" });
     // The animation is optional, so Discord starts even when Windows refuses to run it.
     player.on("error", () => {});
     player.unref();

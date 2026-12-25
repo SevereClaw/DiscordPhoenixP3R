@@ -10,7 +10,7 @@ node_name="node-v$node_version-win-x64"
 rm -rf dist
 mkdir -p dist/runtime
 x86_64-w64-mingw32-windres splash.rc -O coff -o dist/splash.res
-x86_64-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -static -s -mwindows -municode -Wl,--no-insert-timestamp \
+x86_64-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -static -s -D_WIN32_WINNT=0x0A00 -mwindows -municode -Wl,--no-insert-timestamp \
     -o dist/splash.exe ../splash/main.cpp dist/splash.res -lgdiplus -lgdi32 -lole32
 version=$(node bundle.ts dist dist/splash.exe)
 

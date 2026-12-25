@@ -6,8 +6,11 @@ A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color t
 
 ![The opening animation: a slash opens into a blue panel where a moon clock strikes midnight](docs/splash.gif)
 
+![The transition between pages: slanted blue bands sweep over the window](docs/transition.gif)
+
 - **Persona 3 Reload theme.** Deep Dark Hour navy, menu blue and cyan accents. It replaces the Onyx theme. Light, Ash and Dark stay as they are.
 - **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
+- **Transitions between pages (Windows).** Slanted blue bands sweep over the window when you open another channel, server or tab.
 - **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
 - **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
 
@@ -39,10 +42,11 @@ The first start downloads about 250–370 MB. Always start Discord with this fil
 | `--no-theme-pin`   | Use the theme from Discord's settings. P3R is named Onyx there. |
 | `--no-mod-update`  | Do not update the mod itself.                                   |
 | `--no-splash`      | Skip the opening animation.                                     |
+| `--no-transitions` | Skip the animation between pages.                               |
 | `--update-only`    | Update without starting Discord.                                |
 | `--directory PATH` | Keep the app somewhere else.                                    |
 
-On Windows, add options to the target in the properties of the **Discord P3R** shortcut, for example `"…\Discord P3R.exe" --no-splash`. This needs an installation with the installer of version 1.1.0 or newer. The animation is also off when "Animation effects" are off in Windows settings.
+On Windows, add options to the target in the properties of the **Discord P3R** shortcut, for example `"…\Discord P3R.exe" --no-splash`. This needs an installation with the installer of version 1.1.0 or newer. Both animations are also off when "Animation effects" are off in Windows settings.
 
 The login screen always uses Discord's own dark theme. Persona 3 Reload appears after you log in.
 

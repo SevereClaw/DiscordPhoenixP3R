@@ -7,6 +7,18 @@ Icon "icon.ico"
 !define LAUNCH '"$INSTDIR\runtime\node.exe" "$INSTDIR\mod\scripts\launch.ts" --directory "$INSTDIR"'
 !define PBS_MARQUEE 0x08
 
+; Ends the animation player, which keeps its file in use for as long as Discord runs.
+!macro ClosePlayer
+    ${For} $0 1 20
+        FindWindow $1 "DiscordP3RSplash"
+        ${If} $1 = 0
+            ${Break}
+        ${EndIf}
+        SendMessage $1 ${WM_CLOSE} 0 0 /TIMEOUT=500
+        Sleep 100
+    ${Next}
+!macroend
+
 ; Runs the launcher with its output in the details list and leaves the exit code in $0.
 !macro RunLauncher options
     StrCpy $1 0
