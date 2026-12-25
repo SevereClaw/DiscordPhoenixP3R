@@ -4,7 +4,10 @@
 
 A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color theme and automatic updates. It is a fork of [Discord Phoenix Patcher](https://github.com/Vendicated/DiscordPhoenixPatcher) by Vendicated, which does the hard part of getting Phoenix to run.
 
+![The opening animation: a slash opens into a blue panel where a moon clock strikes midnight](docs/splash.gif)
+
 - **Persona 3 Reload theme.** Deep Dark Hour navy, menu blue and cyan accents. It replaces the Onyx theme. Light, Ash and Dark stay as they are.
+- **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
 - **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
 - **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
 
@@ -35,8 +38,11 @@ The first start downloads about 250–370 MB. Always start Discord with this fil
 | ------------------ | --------------------------------------------------------------- |
 | `--no-theme-pin`   | Use the theme from Discord's settings. P3R is named Onyx there. |
 | `--no-mod-update`  | Do not update the mod itself.                                   |
+| `--no-splash`      | Skip the opening animation.                                     |
 | `--update-only`    | Update without starting Discord.                                |
 | `--directory PATH` | Keep the app somewhere else.                                    |
+
+On Windows, add options to the target in the properties of the **Discord P3R** shortcut, for example `"…\Discord P3R.exe" --no-splash`. This needs an installation with the installer of version 1.1.0 or newer. The animation is also off when "Animation effects" are off in Windows settings.
 
 The login screen always uses Discord's own dark theme. Persona 3 Reload appears after you log in.
 
@@ -48,7 +54,7 @@ The original commands still work: `node scripts/patchDesktop.ts` builds the app 
 
 ## Releasing
 
-Raise `version` in `package.json`, then open **Actions → Release** on GitHub and choose **Run workflow**. This builds the installer and publishes the release, and installed copies update on their next start. To build the installer yourself, run `installer/build.sh` on Linux with `nsis`, `curl` and `unzip`.
+Raise `version` in `package.json`, then open **Actions → Release** on GitHub and choose **Run workflow**. This builds the installer and publishes the release, and installed copies update on their next start. To build the installer yourself, run `installer/build.sh` on Linux with `nsis`, `g++-mingw-w64-x86-64-win32`, `curl` and `unzip`.
 
 ## Disclaimer
 

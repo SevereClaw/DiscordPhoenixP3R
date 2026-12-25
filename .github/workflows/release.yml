@@ -25,8 +25,8 @@ jobs:
                   fi
                   echo "TAG=$tag" >> "$GITHUB_ENV"
             - run: node --test tests/*.test.ts
-            - run: sudo apt-get update && sudo apt-get install -y nsis
+            - run: sudo apt-get update && sudo apt-get install -y nsis g++-mingw-w64-x86-64-win32
             - run: installer/build.sh
-            - run: gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes installer/dist/DiscordPhoenixP3R-Setup.exe installer/dist/mod.json
+            - run: gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes installer/dist/DiscordPhoenixP3R-Setup.exe installer/dist/mod.json installer/dist/splash.exe
               env:
                   GH_TOKEN: ${{ github.token }}

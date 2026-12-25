@@ -1,5 +1,6 @@
 ; "Discord P3R.exe": starts Discord at once, or shows a window while an update is installed.
 !include "common.nsh"
+!include "FileFunc.nsh"
 Name "Discord P3R"
 OutFile "${OUTPUT}\Discord P3R.exe"
 Caption "Discord P3R"
@@ -19,7 +20,8 @@ LangString Failed ${LANG_RUSSIAN} "Не удалось запустить Discor
 Function .onInit
     StrCpy $INSTDIR $EXEDIR
     SetOutPath $INSTDIR
-    nsExec::Exec '${LAUNCH} --quick'
+    ${GetParameters} $9
+    nsExec::Exec '${LAUNCH} --quick $9'
     Pop $0
     ${If} $0 == 0
         SetErrorLevel 0
@@ -29,7 +31,7 @@ FunctionEnd
 
 Section
     DetailPrint "$(Updating)"
-    !insertmacro RunLauncher "--no-mod-update"
+    !insertmacro RunLauncher "--no-mod-update $9"
     ${If} $0 != 0
         SetAutoClose false
         DetailPrint "$(Failed)"

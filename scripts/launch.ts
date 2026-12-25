@@ -9,9 +9,11 @@ import { getDesktopPackage, isArchitecture, isPlatform } from "../src/desktop/do
 import { replacedTheme } from "../src/desktop/theme/persona3r.ts";
 import { isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
 import { plainText } from "./lib/progress.ts";
+import { downloadSplash, playSplash } from "./lib/splash.ts";
 import { describeError, modRevision, updateApp } from "./lib/updater.ts";
 
 const updateRequired = 10;
+let endSplash: (() => void) | undefined;
 const repository = resolve(import.meta.dirname, "..");
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
@@ -37,6 +39,7 @@ async function updateMod() {
             if (version) {
                 console.log(`Updated the mod to ${version}.`);
             }
+            await downloadSplash(repository);
             return;
         }
         if (!existsSync(join(repository, ".git"))) {
@@ -59,18 +62,20 @@ async function main() {
             quick: { type: "boolean", default: false },
             "no-mod-update": { type: "boolean", default: false },
             "no-theme-pin": { type: "boolean", default: false },
+            "no-splash": { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
         }
     });
     if (values.help) {
-        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin]
+        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash]
 
 Installs or updates the patched Discord Phoenix, then starts it.
 If a new version cannot be patched, the last working version starts instead.
 --update-only prints the app directory instead of starting Discord.
 --quick exits with code ${updateRequired} instead of installing an update.
 --no-mod-update does not update the mod itself.
---no-theme-pin uses the theme chosen in Discord's settings. Persona 3 Reload is named Onyx there.`);
+--no-theme-pin uses the theme chosen in Discord's settings. Persona 3 Reload is named Onyx there.
+--no-splash skips the opening animation of the installed Windows version.`);
         return;
     }
 
@@ -80,11 +85,15 @@ If a new version cannot be patched, the last working version starts instead.
         throw new Error(`Unsupported system: ${process.platform} ${process.arch}.`);
     }
 
+    const root = resolve(values.directory);
+    const splash = () => (values["no-splash"] ? () => {} : playSplash(repository, join(root, "builds")));
+    // A quick start plays the animation at once. Otherwise an update window is open, so it waits for Discord.
+    endSplash = values.quick ? await splash() : undefined;
     if (!values["no-mod-update"]) {
         await updateMod();
     }
     const app = await updateApp({
-        root: resolve(values.directory),
+        root,
         mod: await modRevision(["desktop", "native", "shared"].map(name => join(repository, "src", name))),
         async lookup() {
             const { filename } = await getDesktopPackage(platform, arch, AbortSignal.timeout(10_000));
@@ -104,6 +113,7 @@ If a new version cannot be patched, the last working version starts instead.
         checkOnly: values.quick
     });
     if (!app) {
+        endSplash?.();
         process.exitCode = updateRequired;
         return;
     }
@@ -116,6 +126,7 @@ If a new version cannot be patched, the last working version starts instead.
     if (!executable) {
         throw new Error(`No Discord executable in ${app}.`);
     }
+    endSplash ??= await splash();
     // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
     const discord = spawn(executable, values["no-theme-pin"] ? [] : ["--theme", replacedTheme], {
         cwd: app,
@@ -127,6 +138,7 @@ If a new version cannot be patched, the last working version starts instead.
 }
 
 main().catch(error => {
+    endSplash?.();
     console.error(describeError(error));
     process.exitCode = 1;
 });

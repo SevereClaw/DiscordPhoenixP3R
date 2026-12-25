@@ -2,7 +2,13 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-const releases = "https://github.com/SevereClaw/DiscordPhoenixP3R/releases";
+export const releases = "https://github.com/SevereClaw/DiscordPhoenixP3R/releases";
+
+export interface Release {
+    version: string;
+    /** SHA-256 of splash.exe. */
+    splash?: string;
+}
 
 export interface Bundle {
     version: string;
@@ -18,7 +24,7 @@ function isNewer(version: string, installed: string) {
 
 /** Replaces an installed mod with the latest GitHub release. Returns the new version, if there is one. */
 export async function updateFromRelease(mod: string, request: typeof fetch = fetch) {
-    const { version: installed } = JSON.parse(await readFile(join(mod, "release.json"), "utf8")) as Bundle;
+    const { version: installed } = JSON.parse(await readFile(join(mod, "release.json"), "utf8")) as Release;
 
     // The redirect names the latest version without spending GitHub's API rate limit.
     const latest = await request(`${releases}/latest`, { redirect: "manual", signal: AbortSignal.timeout(5000) });
