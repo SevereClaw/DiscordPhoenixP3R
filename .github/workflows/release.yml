@@ -1,6 +1,7 @@
 name: Release
 
 on:
+    workflow_dispatch:
     push:
         tags: ["v*"]
 
@@ -15,11 +16,17 @@ jobs:
             - uses: actions/setup-node@v6
               with:
                   node-version: 24
-            - name: Check that the tag matches package.json
-              run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+            - name: Read the version
+              run: |
+                  tag="v$(node -p 'require("./package.json").version')"
+                  if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+                      echo "::error::The tag $GITHUB_REF_NAME does not match $tag in package.json."
+                      exit 1
+                  fi
+                  echo "TAG=$tag" >> "$GITHUB_ENV"
             - run: node --test tests/*.test.ts
             - run: sudo apt-get update && sudo apt-get install -y nsis
             - run: installer/build.sh
-            - run: gh release create "$GITHUB_REF_NAME" --generate-notes installer/dist/DiscordPhoenixP3R-Setup.exe installer/dist/mod.json
+            - run: gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes installer/dist/DiscordPhoenixP3R-Setup.exe installer/dist/mod.json
               env:
                   GH_TOKEN: ${{ github.token }}

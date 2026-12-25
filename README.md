@@ -48,7 +48,7 @@ The original commands still work: `node scripts/patchDesktop.ts` builds the app 
 
 ## Releasing
 
-Raise `version` in `package.json`, then push a tag with the same version, such as `v1.0.1`. GitHub Actions builds the installer and publishes the release, and installed copies update on their next start. To build the installer yourself, run `installer/build.sh` on Linux with `nsis`, `curl` and `unzip`.
+Raise `version` in `package.json`, then open **Actions → Release** on GitHub and choose **Run workflow**. This builds the installer and publishes the release, and installed copies update on their next start. To build the installer yourself, run `installer/build.sh` on Linux with `nsis`, `curl` and `unzip`.
 
 ## Disclaimer
 
