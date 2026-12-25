@@ -3,6 +3,7 @@
 // Then stays until that program ends, and plays a transition whenever it opens another page.
 // Now and then it asks the launcher for a new version, which starts this program with --offer to show a card.
 #include "icon.h"
+#include "notices.h"
 #include "offer.h"
 #include "overlay.h"
 #include "page.h"
@@ -19,7 +20,7 @@ const double splashTimeout = 25, searchTimeout = 60, updateInterval = 30 * 60;
 const DWORD updateFound = 10;
 HINSTANCE instance;
 std::wstring builds, root, options;
-bool splash = true, transitions = true, notices = true, skipped = false, quitting = false;
+bool splash = true, transitions = true, updates = true, cards = true, animated = true, skipped = false, quitting = false;
 
 bool belongsToDiscord(HANDLE process) {
     wchar_t path[2048];
@@ -316,7 +317,7 @@ class UpdateCheck {
                 CloseHandle(process);
                 process = nullptr;
             }
-        } else if (notices && !done && now() - checked > updateInterval) {
+        } else if (updates && !done && now() - checked > updateInterval) {
             checked = now();
             process = run(L"\"" + root + L"runtime\\node.exe\" \"" + root + L"mod\\scripts\\launch.ts\" --directory \"" +
                           root.substr(0, root.size() - 1) + L"\" --check-update" + options);
@@ -333,6 +334,7 @@ void watchDiscord() {
     HANDLE process = nullptr;
     HWND known = nullptr;
     std::unique_ptr<Watcher> watcher(transitions ? new Watcher : nullptr);
+    std::unique_ptr<Notices> notices(cards ? new Notices(instance, animated) : nullptr);
     UpdateCheck update;
     double searching = now();
     while (!quitting) {
@@ -533,7 +535,8 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
             options += L" " + argument;
             splash &= argument != L"--no-splash";
             transitions &= argument != L"--no-transitions";
-            notices &= argument != L"--no-update-notice" && argument != L"--no-mod-update";
+            updates &= argument != L"--no-update-notice" && argument != L"--no-mod-update";
+            cards &= argument != L"--windows-notifications";
         }
     }
 
@@ -542,6 +545,7 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
     splash = splash && animations && !replace;
     transitions = transitions && animations;
+    animated = animations;
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     WNDCLASSW type = {};

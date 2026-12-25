@@ -65,12 +65,13 @@ async function main() {
             "no-splash": { type: "boolean", default: false },
             "no-transitions": { type: "boolean", default: false },
             "no-update-notice": { type: "boolean", default: false },
+            "windows-notifications": { type: "boolean", default: false },
             "check-update": { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
         }
     });
     if (values.help) {
-        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash] [--no-transitions] [--no-update-notice]
+        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash] [--no-transitions] [--no-update-notice] [--windows-notifications]
 
 Installs or updates the patched Discord Phoenix, then starts it.
 If a new version cannot be patched, the last working version starts instead.
@@ -81,6 +82,7 @@ If a new version cannot be patched, the last working version starts instead.
 --no-splash skips the opening animation of the installed Windows version.
 --no-transitions skips the animation between pages of the installed Windows version.
 --no-update-notice does not offer mod updates while Discord runs.
+--windows-notifications keeps the notifications of Windows instead of the cards of the mod.
 --check-update offers a mod update if there is one, and then exits with code ${updateRequired}.`);
         return;
     }
@@ -92,7 +94,16 @@ If a new version cannot be patched, the last working version starts instead.
     }
 
     const root = resolve(values.directory);
-    const options = (["no-theme-pin", "no-mod-update", "no-splash", "no-transitions", "no-update-notice"] as const)
+    const options = (
+        [
+            "no-theme-pin",
+            "no-mod-update",
+            "no-splash",
+            "no-transitions",
+            "no-update-notice",
+            "windows-notifications"
+        ] as const
+    )
         .filter(name => values[name])
         .map(name => `--${name}`);
     const splash = (...extra: string[]) => playSplash(repository, join(root, "builds"), [...extra, ...options]);

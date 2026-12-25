@@ -2,6 +2,7 @@
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 !define FOLDER "DiscordPhoenixP3R"
+!define NOTIFICATIONS_KEY "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.discord.libdiscord"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${FOLDER}"
 
 Name "Discord P3R"
@@ -107,4 +108,15 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\Discord P3R.lnk"
     Delete "$DESKTOP\Discord P3R.lnk"
     DeleteRegKey HKCU "${UNINSTALL_KEY}"
+    ; The player gives Windows its pop-ups back when it ends. This is for one that was killed.
+    ClearErrors
+    ReadRegDWORD $0 HKCU "Software\${FOLDER}" "ShowBanner"
+    ${IfNot} ${Errors}
+        ${If} $0 = 2
+            DeleteRegValue HKCU "${NOTIFICATIONS_KEY}" "ShowBanner"
+        ${Else}
+            WriteRegDWORD HKCU "${NOTIFICATIONS_KEY}" "ShowBanner" $0
+        ${EndIf}
+    ${EndIf}
+    DeleteRegKey HKCU "Software\${FOLDER}"
 SectionEnd

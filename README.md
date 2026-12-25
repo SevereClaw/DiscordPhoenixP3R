@@ -12,6 +12,8 @@ A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color t
 - **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
 - **Transitions between pages (Windows).** A shimmering slanted band sweeps over the window when you open another channel, server or tab, and the new page appears behind it.
 - **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
+- **Notifications in the style of the game (Windows).** Messages and calls appear as slanted cards. A click opens the chat, as usual. They replace the pop-ups of Windows and stay in its notification center.
+- **Cyan buttons.** The main buttons of the P3R theme look like the game's menu.
 - **Offers updates of the mod (Windows).** While Discord is open, a card appears when a new version of the mod is released. **Update** downloads it and restarts Discord. **Later** leaves it for the next start.
 - **Its own icon (Windows).** The shortcut and Discord's button in the taskbar show the Discord logo in the style of the game.
 - **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
@@ -39,15 +41,16 @@ The first start downloads about 250–370 MB. Always start Discord with this fil
 
 ## Options
 
-| Option               | Effect                                                          |
-| -------------------- | --------------------------------------------------------------- |
-| `--no-theme-pin`     | Use the theme from Discord's settings. P3R is named Onyx there. |
-| `--no-mod-update`    | Do not update the mod itself.                                   |
-| `--no-splash`        | Skip the opening animation.                                     |
-| `--no-transitions`   | Skip the animation between pages.                               |
-| `--no-update-notice` | Do not offer mod updates while Discord is open.                 |
-| `--update-only`      | Update without starting Discord.                                |
-| `--directory PATH`   | Keep the app somewhere else.                                    |
+| Option                    | Effect                                                          |
+| ------------------------- | --------------------------------------------------------------- |
+| `--no-theme-pin`          | Use the theme from Discord's settings. P3R is named Onyx there. |
+| `--no-mod-update`         | Do not update the mod itself.                                   |
+| `--no-splash`             | Skip the opening animation.                                     |
+| `--no-transitions`        | Skip the animation between pages.                               |
+| `--no-update-notice`      | Do not offer mod updates while Discord is open.                 |
+| `--windows-notifications` | Keep the notification pop-ups of Windows.                       |
+| `--update-only`           | Update without starting Discord.                                |
+| `--directory PATH`        | Keep the app somewhere else.                                    |
 
 On Windows, add options to the target in the properties of the **Discord P3R** shortcut, for example `"…\Discord P3R.exe" --no-splash`. This needs an installation with the installer of version 1.1.0 or newer. Both animations are also off when "Animation effects" are off in Windows settings.
 
