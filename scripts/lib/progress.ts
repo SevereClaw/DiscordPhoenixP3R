@@ -16,12 +16,18 @@ export function trackBytes(onProgress: (completed: number) => void, onChunk?: (c
     });
 }
 
+/** The Windows installer shows piped output in a legacy code page, which has no ellipsis. */
+export function plainText(text: string) {
+    return text.replaceAll("…", "...");
+}
+
 export function createProgressDisplay() {
     const output = process.stderr;
     const interactive = output.isTTY && process.env.TERM !== "dumb";
     const color = interactive && output.hasColors();
     let active = false;
     let lastUpdate = -Infinity;
+    let lastTenth = 0;
 
     function fit(text: string, width: number) {
         if (width <= 0) {
@@ -47,11 +53,16 @@ export function createProgressDisplay() {
                 draw(fit(status, (output.columns || 80) - 1));
                 lastUpdate = -Infinity;
             } else {
-                console.error(status);
+                console.error(plainText(status));
             }
         },
         update({ status, completed, total }: Progress) {
             if (!interactive) {
+                const tenth = Math.floor((completed / total) * 10);
+                if (tenth > lastTenth && tenth < 10) {
+                    console.error(plainText(`${tenth * 10}%  ${status}`));
+                }
+                lastTenth = tenth;
                 return;
             }
             const now = performance.now();

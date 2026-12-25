@@ -15,10 +15,11 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-function run(version: string | Error, { mod = "m1", fail = false, now = 0 } = {}) {
+function run(version: string | Error, { mod = "m1", fail = false, now = 0, checkOnly = false } = {}) {
     return updateApp({
         root,
         mod,
+        checkOnly,
         now: () => now,
         log() {},
         async lookup() {
@@ -35,7 +36,7 @@ function run(version: string | Error, { mod = "m1", fail = false, now = 0 } = {}
             await mkdir(destination);
             await writeFile(join(destination, "app"), "");
         }
-    }).then(path => basename(path));
+    }).then(path => path && basename(path));
 }
 
 test("installs once and reuses the build", async () => {
@@ -82,4 +83,13 @@ test("reinstalls when the build directory was deleted", async () => {
     await rm(join(root, "builds"), { recursive: true });
     assert.equal(await run("1"), "1-m1");
     assert.ok(existsSync(join(root, "builds", "1-m1", "app")));
+});
+
+test("only reports an update when asked to check", async () => {
+    assert.equal(await run("1", { checkOnly: true }), undefined);
+    assert.deepEqual(builds, []);
+    await run("1");
+    assert.equal(await run("1", { checkOnly: true }), "1-m1");
+    assert.equal(await run("2", { checkOnly: true }), undefined);
+    assert.deepEqual(builds, ["1-m1"]);
 });

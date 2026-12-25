@@ -8,3 +8,5 @@ AGENTS.override.md
 /discord-phoenix-*
 .env
 full.distro
+/installer/dist/
+/installer/cache/

@@ -7,8 +7,11 @@ import { parseArgs, promisify } from "node:util";
 
 import { getDesktopPackage, isArchitecture, isPlatform } from "../src/desktop/download.ts";
 import { replacedTheme } from "../src/desktop/theme/persona3r.ts";
-import { modRevision, updateApp } from "./lib/updater.ts";
+import { isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
+import { plainText } from "./lib/progress.ts";
+import { describeError, modRevision, updateApp } from "./lib/updater.ts";
 
+const updateRequired = 10;
 const repository = resolve(import.meta.dirname, "..");
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
@@ -26,18 +29,25 @@ function dataDirectory() {
     return process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
 }
 
-/** A git checkout follows its own repository, so theme and compatibility fixes arrive on their own. */
+/** Installed copies follow GitHub releases and git checkouts follow their branch. */
 async function updateMod() {
-    if (!existsSync(join(repository, ".git"))) {
-        return;
-    }
     try {
+        if (isInstalled(repository)) {
+            const version = await updateFromRelease(repository);
+            if (version) {
+                console.log(`Updated the mod to ${version}.`);
+            }
+            return;
+        }
+        if (!existsSync(join(repository, ".git"))) {
+            return;
+        }
         await promisify(execFile)("git", ["-C", repository, "pull", "--ff-only", "--quiet"], {
             timeout: 20_000,
             env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
         });
-    } catch {
-        console.log("Could not update the mod itself, continuing with the installed copy.");
+    } catch (error) {
+        console.log(`Could not update the mod itself, continuing with the installed copy. ${describeError(error)}`);
     }
 }
 
@@ -46,18 +56,20 @@ async function main() {
         options: {
             directory: { type: "string", default: join(dataDirectory(), "DiscordPhoenixP3R") },
             "update-only": { type: "boolean", default: false },
+            quick: { type: "boolean", default: false },
             "no-mod-update": { type: "boolean", default: false },
             "no-theme-pin": { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
         }
     });
     if (values.help) {
-        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--no-mod-update] [--no-theme-pin]
+        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin]
 
 Installs or updates the patched Discord Phoenix, then starts it.
 If a new version cannot be patched, the last working version starts instead.
 --update-only prints the app directory instead of starting Discord.
---no-mod-update skips "git pull" in a cloned copy of the mod.
+--quick exits with code ${updateRequired} instead of installing an update.
+--no-mod-update does not update the mod itself.
 --no-theme-pin uses the theme chosen in Discord's settings. Persona 3 Reload is named Onyx there.`);
         return;
     }
@@ -80,14 +92,21 @@ If a new version cannot be patched, the last working version starts instead.
         },
         async build(destination) {
             const script = join(repository, "scripts", "patchDesktop.ts");
-            const child = spawn(process.execPath, [script, "--output", destination], { stdio: "inherit" });
+            const child = spawn(process.execPath, [script, "--output", destination], {
+                stdio: ["ignore", "ignore", "inherit"]
+            });
             const [code] = await once(child, "exit");
             if (code !== 0) {
                 throw new Error("The patcher reported an error, see above.");
             }
         },
-        log: console.log
+        log: message => console.log(plainText(message)),
+        checkOnly: values.quick
     });
+    if (!app) {
+        process.exitCode = updateRequired;
+        return;
+    }
     if (values["update-only"]) {
         console.log(app);
         return;
@@ -108,6 +127,6 @@ If a new version cannot be patched, the last working version starts instead.
 }
 
 main().catch(error => {
-    console.error(error.message);
+    console.error(describeError(error));
     process.exitCode = 1;
 });

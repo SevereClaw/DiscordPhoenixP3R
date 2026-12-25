@@ -24,7 +24,15 @@ export interface UpdateOptions {
     lookup: () => Promise<string>;
     build: (destination: string) => Promise<void>;
     log: (message: string) => void;
+    /** Only look for an update, and return undefined when one has to be built. */
+    checkOnly?: boolean;
     now?: () => number;
+}
+
+/** Includes the cause, because a failed fetch only says "fetch failed" by itself. */
+export function describeError(error: unknown) {
+    const { message, cause } = error as Error;
+    return cause instanceof Error ? `${message}: ${cause.message}` : message;
 }
 
 /** Changes whenever the patches or the theme change, so an updated mod rebuilds the same Discord version. */
@@ -76,7 +84,7 @@ async function prune(builds: string, keep: Set<string>) {
 }
 
 /** Returns the directory of the newest build that could be patched. */
-export async function updateApp({ root, mod, lookup, build, log, now = Date.now }: UpdateOptions) {
+export async function updateApp({ root, mod, lookup, build, log, checkOnly, now = Date.now }: UpdateOptions) {
     const builds = join(root, "builds");
     const statePath = join(root, "state.json");
     await mkdir(builds, { recursive: true });
@@ -93,7 +101,7 @@ export async function updateApp({ root, mod, lookup, build, log, now = Date.now 
         if (!installed) {
             throw error;
         }
-        log(`Could not check for updates, starting ${current.version}. ${(error as Error).message}`);
+        log(`Could not check for updates, starting ${current.version}. ${describeError(error)}`);
         return installed;
     }
 
@@ -106,6 +114,9 @@ export async function updateApp({ root, mod, lookup, build, log, now = Date.now 
         return installed;
     }
 
+    if (checkOnly) {
+        return;
+    }
     log(installed ? `Updating Discord ${current.version} to ${version}…` : `Installing Discord ${version}…`);
     const directory = `${version}-${mod}`;
     const destination = join(builds, directory);
@@ -119,7 +130,7 @@ export async function updateApp({ root, mod, lookup, build, log, now = Date.now 
         if (!installed) {
             throw error;
         }
-        log(`Update to ${version} failed, starting ${current.version}. ${(error as Error).message}`);
+        log(`Update to ${version} failed, starting ${current.version}. ${describeError(error)}`);
         return installed;
     }
 

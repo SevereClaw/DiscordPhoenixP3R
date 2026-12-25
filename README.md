@@ -8,29 +8,33 @@ A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color t
 - **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
 - **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
 
-## Install
+## Install on Windows
+
+Download `DiscordPhoenixP3R-Setup.exe` from the [latest release](https://github.com/SevereClaw/DiscordPhoenixP3R/releases/latest) and run it. It needs no administrator rights and no other programs.
+
+The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info → Run anyway**.
+
+Start Discord with the **Discord P3R** shortcut. It opens at once, or shows a window first while an update to Discord or the mod is installed. Remove the mod in Windows Settings, under installed apps.
+
+## Install on Linux and macOS
 
 1. Install [Node.js](https://nodejs.org/en/download) 24 or newer.
-2. Clone this repository with Git, or choose **Code → Download ZIP** and extract it.
+2. Clone the repository:
 
     ```sh
     git clone https://github.com/SevereClaw/DiscordPhoenixP3R.git
     ```
 
-3. Start Discord with the file for your system:
-    - Windows: `discord-p3r.cmd`
-    - Linux and macOS: `./discord-p3r.sh`
+3. Start Discord with `./discord-p3r.sh`. This also works on Windows with `discord-p3r.cmd`.
 
-The first start downloads about 250–370 MB. Always start Discord with this file, because the app does not update on its own.
-
-A cloned copy also runs `git pull` on start to receive fixes for the mod itself. With the ZIP, download a new one when a Discord update stops working.
+The first start downloads about 250–370 MB. Always start Discord with this file, because the app does not update on its own. The script also runs `git pull` to receive fixes for the mod itself.
 
 ## Options
 
 | Option             | Effect                                                          |
 | ------------------ | --------------------------------------------------------------- |
 | `--no-theme-pin`   | Use the theme from Discord's settings. P3R is named Onyx there. |
-| `--no-mod-update`  | Do not run `git pull` for the mod.                              |
+| `--no-mod-update`  | Do not update the mod itself.                                   |
 | `--update-only`    | Update without starting Discord.                                |
 | `--directory PATH` | Keep the app somewhere else.                                    |
 
@@ -41,6 +45,10 @@ To change the colors, edit [`src/desktop/theme/persona3r.ts`](src/desktop/theme/
 ## Other tools
 
 The original commands still work: `node scripts/patchDesktop.ts` builds the app once (`--no-theme` skips the theme), and `node scripts/patchAndroid.ts` builds for Android, without the theme. See the [original README](https://github.com/Vendicated/DiscordPhoenixPatcher#readme) for details.
+
+## Releasing
+
+Raise `version` in `package.json`, then push a tag with the same version, such as `v1.0.1`. GitHub Actions builds the installer and publishes the release, and installed copies update on their next start. To build the installer yourself, run `installer/build.sh` on Linux with `nsis`, `curl` and `unzip`.
 
 ## Disclaimer
 

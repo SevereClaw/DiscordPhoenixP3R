@@ -1,5 +1,6 @@
 {
     "extends": "astro/tsconfigs/strict",
+    "exclude": ["dist", "installer/dist"],
     "compilerOptions": {
         "types": ["node", "./worker-configuration.d.ts"]
     }

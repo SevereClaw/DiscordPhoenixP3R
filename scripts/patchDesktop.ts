@@ -19,6 +19,7 @@ import {
 import { writeArchive } from "./lib/archiveOutput.ts";
 import { checkOutput } from "./lib/output.ts";
 import { createProgressDisplay, trackBytes } from "./lib/progress.ts";
+import { describeError } from "./lib/updater.ts";
 
 const progress = createProgressDisplay();
 
@@ -248,6 +249,6 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
 
 main().catch(error => {
     progress.clear();
-    console.error(error.message);
+    console.error(describeError(error));
     process.exitCode = 1;
 });
