@@ -19,6 +19,7 @@ import {
 import { writeArchive } from "./lib/archiveOutput.ts";
 import { checkOutput } from "./lib/output.ts";
 import { createProgressDisplay, trackBytes } from "./lib/progress.ts";
+import { createStallGuard } from "./lib/stallGuard.ts";
 import { describeError } from "./lib/updater.ts";
 
 const progress = createProgressDisplay();
@@ -187,9 +188,13 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
             ? `Patching the existing build for ${platform} ${arch}…`
             : `Downloading the Phoenix desktop build for ${platform} ${arch}…`
     );
+    const guard = input ? undefined : createStallGuard();
     const { body, sha256, size } = input
         ? await openLocalArchive(input, expectedSha256)
-        : await downloadDesktopPackage(desktopPackage ?? (await getDesktopPackage(platform, arch)));
+        : await downloadDesktopPackage(
+              desktopPackage ?? (await getDesktopPackage(platform, arch, guard?.signal)),
+              guard?.signal
+          );
 
     const directory = await mkdtemp(join(tmpdir(), "discord-phoenix-"));
     try {
@@ -199,8 +204,16 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
         progress.message(downloadStatus);
         const checked = body.pipeThrough(
             trackBytes(
-                completed => progress.update({ status: downloadStatus, completed, total: size }),
-                chunk => hash.update(chunk)
+                completed => {
+                    progress.update({ status: downloadStatus, completed, total: size });
+                    if (completed >= size) {
+                        guard?.stop();
+                    }
+                },
+                chunk => {
+                    hash.update(chunk);
+                    guard?.count(chunk);
+                }
             )
         );
         await pipeline(checked, createBrotliDecompress(), createWriteStream(tarPath));
