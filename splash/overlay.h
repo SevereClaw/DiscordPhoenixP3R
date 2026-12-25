@@ -1,4 +1,4 @@
-// A transparent window above all others that never takes the focus.
+// A transparent window that Windows draws from memory, for the opening animation.
 #pragma once
 #include "scene.h"
 
@@ -6,13 +6,13 @@ const wchar_t windowClass[] = L"DiscordP3RSplash";
 
 class Overlay {
   public:
-    Overlay(HINSTANCE instance, POINT position, SIZE size, DWORD style = 0) : position(position), size(size) {
+    Overlay(HINSTANCE instance, POINT position, SIZE size) : position(position), size(size) {
         BITMAPINFO info = {};
         info.bmiHeader = {sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
         bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
         previous = SelectObject(memory, bitmap);
-        window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | style, windowClass, L"Discord P3R",
-                                 WS_POPUP, position.x, position.y, size.cx, size.cy, nullptr, nullptr, instance, nullptr);
+        window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, windowClass, L"Discord P3R", WS_POPUP,
+                                 position.x, position.y, size.cx, size.cy, nullptr, nullptr, instance, nullptr);
     }
     Overlay(const Overlay &) = delete;
     ~Overlay() {
@@ -27,10 +27,10 @@ class Overlay {
 
     template <class Draw> void present(Draw draw) {
         {
-            memset(pixels, 0, (size_t)size.cx * size.cy * 4);
             Gdiplus::Bitmap frame(size.cx, size.cy, size.cx * 4, PixelFormat32bppPARGB, (BYTE *)pixels);
             Gdiplus::Graphics graphics(&frame);
-            draw(graphics, (DWORD *)pixels);
+            graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+            draw(graphics);
         }
         POINT origin = {0, 0};
         BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};

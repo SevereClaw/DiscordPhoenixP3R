@@ -6,11 +6,11 @@ A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color t
 
 ![The opening animation: a slash opens into a blue panel where a moon clock strikes midnight](docs/splash.gif)
 
-![The transition between pages: slanted blue bands sweep over the window](docs/transition.gif)
+![The transition between pages: a shimmering band sweeps over the window and the new page appears behind it](docs/transition.gif)
 
 - **Persona 3 Reload theme.** Deep Dark Hour navy, menu blue and cyan accents. It replaces the Onyx theme. Light, Ash and Dark stay as they are.
 - **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
-- **Transitions between pages (Windows).** Slanted blue bands sweep over the window when you open another channel, server or tab.
+- **Transitions between pages (Windows).** A shimmering slanted band sweeps over the window when you open another channel, server or tab, and the new page appears behind it.
 - **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
 - **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
 

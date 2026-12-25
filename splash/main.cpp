@@ -1,13 +1,15 @@
 // Usage: splash.exe BUILDS_DIRECTORY [--no-splash] [--no-transitions]
 // Plays the opening animation until a window of a program inside BUILDS_DIRECTORY appears.
 // Then stays until that program ends, and plays a transition whenever it opens another page.
-#include "header.h"
 #include "overlay.h"
+#include "page.h"
+#include "transition.h"
 #include <shellapi.h>
 #include <string>
+#include <timeapi.h>
 
 namespace {
-const double splashTimeout = 25, searchTimeout = 60, inputTimeout = .8, inputDelay = .15;
+const double splashTimeout = 25, searchTimeout = 60;
 HINSTANCE instance;
 std::wstring builds;
 bool skipped = false, quitting = false;
@@ -109,7 +111,7 @@ void playSplash() {
         if (outro >= 1) {
             break;
         }
-        overlay.present([&](Gdiplus::Graphics &graphics, DWORD *) {
+        overlay.present([&](Gdiplus::Graphics &graphics) {
             graphics.ScaleTransform(scale, scale);
             scene::draw(graphics, time, outro);
         });
@@ -117,35 +119,172 @@ void playSplash() {
     }
 }
 
-void playTransition(HWND discord, float scale) {
-    RECT client;
-    POINT corner = {0, 0};
-    GetClientRect(discord, &client);
-    ClientToScreen(discord, &corner);
-    scene::Transition transition(client.right, client.bottom, scale);
-    // Clicks and keys go through to Discord.
-    Overlay overlay(instance, corner, {client.right, client.bottom}, WS_EX_TRANSPARENT);
-    double start = now(), time = 0;
-    while (overlay.ready() && !quitting && time < scene::transitionLength && GetForegroundWindow() == discord) {
-        overlay.present([&](Gdiplus::Graphics &graphics, DWORD *pixels) { transition.draw(graphics, pixels, time); });
-        waitForNextFrame(start + time);
-        dispatchMessages();
-        time = now() - start;
-    }
-}
+bool isDown(int key) { return GetAsyncKeyState(key) & 0x8000; }
 
-bool pressedAnything() {
-    bool pressed = false;
-    for (int key : {VK_LBUTTON, VK_XBUTTON1, VK_XBUTTON2, VK_RETURN, VK_CONTROL, VK_MENU}) {
-        pressed |= GetAsyncKeyState(key) != 0;
+/** Plays a transition when a click or key in Discord's window opens another page. */
+class Watcher {
+  public:
+    /** Looks at the window in front. Returns how many milliseconds the next look can wait. */
+    int look(HWND window) {
+        RECT client;
+        POINT corner = {0, 0};
+        if (!GetClientRect(window, &client) || !ClientToScreen(window, &corner) || client.right < 200 || client.bottom < 200) {
+            forget();
+            return 250;
+        }
+        if (window != discord || client.right != width || client.bottom != height || corner.x != origin.x || corner.y != origin.y) {
+            forget();
+            discord = window;
+            width = client.right;
+            height = client.bottom;
+            origin = corner;
+            scale = GetDpiForWindow(window) / 96.f;
+            header = headerArea(width, height, scale);
+            remember();
+            // Prepares the graphics card now, because that takes too long after a click.
+            transition.load(page.pixels, width, height);
+        }
+
+        // A tap on a touchpad can end between two looks. Windows still reports it once.
+        SHORT button = GetAsyncKeyState(VK_LBUTTON);
+        bool tapped = button & 1;
+        bool mouse = button & 0x8000 || isDown(VK_XBUTTON1) || isDown(VK_XBUTTON2);
+        bool keys = isDown(VK_CONTROL) || isDown(VK_MENU) || isDown(VK_RETURN);
+        double time = now();
+        if ((mouse && !mouseWasDown) || (keys && !keysWereDown) || (tapped && !mouse && !mouseWasDown)) {
+            press(time, mouse);
+        }
+        if (mouse || keys) {
+            waiting = time + waitLength;
+        }
+        if (mouse) {
+            released = time;
+        }
+        mouseWasDown = mouse;
+        keysWereDown = keys;
+
+        if (time < waiting) {
+            if (holding && (time - pressed > .3 || time - released > .12 || hasMoved())) {
+                release();
+            }
+            if (headerChange() == Change::page) {
+                play();
+            }
+            return 8;
+        }
+        release();
+        if (time - checked > 1) {
+            checked = time;
+            if (headerChange() != Change::none) {
+                remember();
+            }
+        }
+        return 15;
     }
-    return pressed;
-}
+
+    void forget() {
+        release();
+        discord = nullptr;
+        waiting = 0;
+    }
+
+  private:
+    // How long after a click another page can still appear.
+    static constexpr double waitLength = .6;
+    Transition transition{instance, windowClass};
+    Picture page, fresh, strip;
+    HWND discord = nullptr;
+    int width = 0, height = 0;
+    POINT origin = {}, cursor = {};
+    RECT header = {};
+    float scale = 1;
+    double pressed = 0, released = 0, waiting = 0, checked = 0;
+    bool mouseWasDown = false, keysWereDown = false, holding = false;
+
+    void remember() {
+        page.capture(origin, width, height);
+        checked = now();
+    }
+
+    Change headerChange() {
+        POINT corner = {origin.x + header.left, origin.y};
+        if (!page.pixels || !strip.capture(corner, header.right - header.left, header.bottom)) {
+            return Change::none;
+        }
+        return compareHeader(page, strip, {header.left, 0}, header, scale);
+    }
+
+    bool hasMoved() const {
+        POINT place;
+        GetCursorPos(&place);
+        return abs(place.x - cursor.x) > 6 * scale || abs(place.y - cursor.y) > 6 * scale;
+    }
+
+    void press(double time, bool mouse) {
+        release();
+        waiting = time + waitLength;
+        pressed = released = time;
+        GetCursorPos(&cursor);
+        if (!page.pixels || !fresh.capture(origin, width, height)) {
+            return;
+        }
+        if (compareHeader(page, fresh, {0, 0}, header, scale) == Change::page) {
+            // The page has already changed.
+            play();
+            return;
+        }
+        page.swap(fresh);
+        // Keeps the old page on the screen while Discord switches, so the new one does not flash before the bands.
+        // Only clicks on the server list, the channel list and the tabs do that.
+        float x = (cursor.x - origin.x) / scale, y = (cursor.y - origin.y) / scale;
+        bool navigation = x >= 0 && y >= 0 && cursor.x < origin.x + width && cursor.y < origin.y + height - 70 * scale &&
+                          (x < 380 || (y < 40 && cursor.x < origin.x + width - 180 * scale));
+        if (mouse && navigation && transition.isUnseen() && transition.load(page.pixels, width, height)) {
+            holding = transition.present(origin, scale, 0, 0);
+        }
+    }
+
+    void release() {
+        if (holding) {
+            transition.hide();
+        }
+        holding = false;
+    }
+
+    void play() {
+        if (holding || transition.load(page.pixels, width, height)) {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            double start = now(), time = 0;
+            while (!quitting && time < Transition::length && GetForegroundWindow() == discord) {
+                double progress = time / Transition::length;
+                if (!transition.present(origin, scale, progress * progress * (3 - 2 * progress), time)) {
+                    break;
+                }
+                dispatchMessages();
+                // Presenting does not wait while the screen is off.
+                if (now() - start - time < .001) {
+                    Sleep(1);
+                }
+                time = now() - start;
+            }
+            transition.hide();
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+        }
+        holding = false;
+        waiting = 0;
+        if (!transition.isUnseen()) {
+            // Windows needs a moment to take the hidden window off the screen.
+            Sleep(50);
+        }
+        remember();
+    }
+};
 
 void watchDiscord() {
     HANDLE process = nullptr;
-    Header header;
-    double searching = now(), pressed = -inputTimeout, changed = -inputDelay;
+    HWND known = nullptr;
+    Watcher watcher;
+    double searching = now();
     while (!quitting) {
         if (!process) {
             if (HWND window = findDiscord()) {
@@ -164,26 +303,15 @@ void watchDiscord() {
         }
 
         HWND window = GetForegroundWindow();
-        bool active = process && window && isDiscord(window);
-        if (active) {
-            float scale = GetDpiForWindow(window) / 96.f;
-            if (pressedAnything()) {
-                pressed = now();
-            }
-            if (header.changed(window, scale)) {
-                changed = now();
-            }
-            // The page can change before Windows reports the click that opened it.
-            if (now() - changed < inputDelay && now() - pressed < inputTimeout) {
-                pressed = -inputTimeout;
-                changed = -inputDelay;
-                playTransition(window, scale);
-                header.forget();
-            }
+        int rest = 250;
+        if (process && window && (window == known || isDiscord(window))) {
+            known = window;
+            rest = watcher.look(window);
         } else {
-            header.forget();
+            known = nullptr;
+            watcher.forget();
         }
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, active ? 40 : 250, QS_ALLINPUT);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, rest, QS_ALLINPUT);
         dispatchMessages();
     }
     if (process) {
@@ -230,7 +358,10 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
 
     // Do not cover a Discord that is already open.
     if (splash && !findDiscord()) {
+        // Without this Windows rounds every pause up to 16 ms, which halves the frame rate.
+        timeBeginPeriod(1);
         playSplash();
+        timeEndPeriod(1);
     }
     if (transitions && !quitting) {
         CreateMutexW(nullptr, FALSE, L"DiscordP3RTransitions");
