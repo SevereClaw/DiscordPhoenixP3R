@@ -7,22 +7,33 @@ import { parseArgs, promisify } from "node:util";
 
 import { getDesktopPackage, isArchitecture, isPlatform } from "../src/desktop/download.ts";
 import { replacedTheme } from "../src/desktop/theme/persona3r.ts";
+import { writeLog } from "./lib/log.ts";
 import { findRelease, isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
 import { plainText } from "./lib/progress.ts";
+import { writeReport } from "./lib/report.ts";
+import { readDisabled } from "./lib/settings.ts";
 import { downloadSplash, playSplash } from "./lib/splash.ts";
 import { startProgram } from "./lib/startProgram.ts";
-import { describeError, DownloadError, modRevision, startApp, updateApp } from "./lib/updater.ts";
+import { describeError, DownloadError, modRevision, startApp, switchBuild, updateApp } from "./lib/updater.ts";
 import type { PatcherMessage } from "./patchDesktop.ts";
 
 const updateRequired = 10;
 const crashDelay = 10_000;
 let endSplash: (() => void) | undefined;
+let logFile: string | undefined;
 const repository = resolve(import.meta.dirname, "..");
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
     osx: ["Discord Development.app/Contents/MacOS/Discord Development", "Discord Phoenix.app/Contents/MacOS/Discord"],
     win: ["DiscordDevelopment.exe", "Discord.exe"]
 };
+
+function log(message: string) {
+    console.log(plainText(message));
+    if (logFile) {
+        writeLog(logFile, message);
+    }
+}
 
 function dataDirectory() {
     if (process.platform === "win32") {
@@ -40,7 +51,7 @@ async function updateMod() {
         if (isInstalled(repository)) {
             const version = await updateFromRelease(repository);
             if (version) {
-                console.log(`Updated the mod to ${version}.`);
+                log(`Updated the mod to ${version}.`);
             }
             await downloadSplash(repository);
             return version;
@@ -53,7 +64,7 @@ async function updateMod() {
             env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
         });
     } catch (error) {
-        console.log(`Could not update the mod itself, continuing with the installed copy. ${describeError(error)}`);
+        log(`Could not update the mod itself, continuing with the installed copy. ${describeError(error)}`);
     }
 }
 
@@ -70,6 +81,8 @@ async function main() {
             "no-update-notice": { type: "boolean", default: false },
             "windows-notifications": { type: "boolean", default: false },
             "check-update": { type: "boolean", default: false },
+            "switch-build": { type: "boolean", default: false },
+            report: { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
         }
     });
@@ -86,7 +99,9 @@ If a new version cannot be patched or crashes at once, the last working version 
 --no-transitions skips the animation between pages of the installed Windows version.
 --no-update-notice does not offer mod updates while Discord runs.
 --windows-notifications keeps the notifications of Windows instead of the cards of the mod.
---check-update offers a mod update if there is one, and then exits with code ${updateRequired}.`);
+--check-update offers a mod update if there is one, and then exits with code ${updateRequired}.
+--switch-build goes back to the other installed version of Discord, and forth again.
+--report writes a report for a bug report to report.txt in the app directory.`);
         return;
     }
 
@@ -97,6 +112,20 @@ If a new version cannot be patched or crashes at once, the last working version 
     }
 
     const root = resolve(values.directory);
+    logFile = join(root, "launcher.log");
+    if (values.report) {
+        console.log(await writeReport(root, repository));
+        return;
+    }
+    if (values["switch-build"]) {
+        const version = await switchBuild(root);
+        if (!version) {
+            throw new Error("There is no other build of Discord.");
+        }
+        log(`Switched to Discord ${version}.`);
+        return;
+    }
+    const disabled = await readDisabled(root);
     const options = (
         [
             "no-theme-pin",
@@ -133,19 +162,24 @@ If a new version cannot be patched or crashes at once, the last working version 
             const child = spawn(process.execPath, [script, "--output", destination], {
                 stdio: ["ignore", "ignore", "inherit", "ipc"]
             });
-            const messages = new Set<PatcherMessage>();
-            child.on("message", message => messages.add(message as PatcherMessage));
+            const result: PatcherMessage = {};
+            child.on("message", (message: PatcherMessage) => {
+                Object.assign(result, message);
+                if (message.log) {
+                    writeLog(join(root, "launcher.log"), message.log);
+                }
+            });
             // All messages have arrived once the channel is closed.
             const [[code]] = await Promise.all([once(child, "exit"), once(child, "disconnect")]);
-            if (messages.has("download-failed")) {
+            if (result.downloadFailed) {
                 throw new DownloadError("The download failed, see above.");
             }
             if (code !== 0) {
                 throw new Error("The patcher reported an error, see above.");
             }
-            return { unthemed: messages.has("unthemed") };
+            return { unthemed: result.unthemed };
         },
-        log: message => console.log(plainText(message)),
+        log,
         checkOnly: values.quick
     });
     if (!app) {
@@ -168,14 +202,14 @@ If a new version cannot be patched or crashes at once, the last working version 
                 throw new Error(`No Discord executable in ${directory}.`);
             }
             // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
-            const theme = values["no-theme-pin"] ? [] : ["--theme", replacedTheme];
+            const theme = values["no-theme-pin"] || disabled.has("theme") ? [] : ["--theme", replacedTheme];
             return startProgram(executable, theme, directory, watch ? crashDelay : 0);
         },
         async warnUnthemed() {
-            console.log("This version of Discord changed its theme format, so it starts without Persona 3 Reload.");
+            log("This version of Discord changed its theme format, so it starts without Persona 3 Reload.");
             await playSplash(repository, join(root, "builds"), ["--unthemed"]);
         },
-        log: message => console.log(plainText(message))
+        log
     });
     if (updated) {
         // The running player still belongs to the previous version.
@@ -186,5 +220,8 @@ If a new version cannot be patched or crashes at once, the last working version 
 main().catch(error => {
     endSplash?.();
     console.error(describeError(error));
+    if (logFile) {
+        writeLog(logFile, describeError(error));
+    }
     process.exitCode = 1;
 });

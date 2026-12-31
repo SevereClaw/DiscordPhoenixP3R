@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 import type { StartResult } from "../scripts/lib/startProgram.ts";
-import { DownloadError, startApp, updateApp } from "../scripts/lib/updater.ts";
+import { DownloadError, startApp, switchBuild, updateApp } from "../scripts/lib/updater.ts";
 
 let root: string;
 let builds: string[];
@@ -166,4 +166,18 @@ test("warns once about a missing theme", async () => {
     await run("1", { unthemed: true });
     assert.equal((await launch("1")).warnings, 1);
     assert.equal((await launch("1")).warnings, 0);
+});
+
+test("switches between two builds until there is a newer version", async () => {
+    await run("1");
+    assert.equal(await switchBuild(root), undefined);
+    await launch("1");
+    await run("2");
+    await launch("2");
+    assert.equal(await switchBuild(root), "1");
+    assert.equal(await run("2", { now: 1e12 }), "1-m1");
+    assert.equal(await switchBuild(root), "2");
+    assert.equal(await run("2"), "2-m1");
+    await switchBuild(root);
+    assert.equal(await run("3"), "3-m1");
 });

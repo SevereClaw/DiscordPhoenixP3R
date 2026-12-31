@@ -1,13 +1,16 @@
-// Usage: splash.exe BUILDS_DIRECTORY [--offer VERSION | --replace | --unthemed] [OPTIONS OF THE LAUNCHER]
+// Usage: splash.exe BUILDS_DIRECTORY [--offer VERSION | --replace | --unthemed | --menu] [OPTIONS OF THE LAUNCHER]
 // Plays the opening animation until a window of a program inside BUILDS_DIRECTORY appears.
 // Then stays until that program ends, and plays a transition whenever it opens another page.
 // Now and then it asks the launcher for a new version, which starts this program with --offer to show a card.
+// --menu shows the menu of the mod, which a click on the icon in the tray or Ctrl+Alt+P opens.
 // --unthemed only tells the user that the theme could not be applied.
 #include "icon.h"
+#include "menu.h"
 #include "notices.h"
 #include "offer.h"
 #include "overlay.h"
 #include "page.h"
+#include "settings.h"
 #include "transition.h"
 #include <memory>
 #include <shellapi.h>
@@ -19,9 +22,12 @@
 namespace {
 const double splashTimeout = 25, searchTimeout = 60, updateInterval = 30 * 60;
 const DWORD updateFound = 10;
+const UINT trayMessage = WM_APP + 1;
 HINSTANCE instance;
+bool menuClicked = false;
+int menuKey = 0;
 std::wstring builds, root, options;
-bool splash = true, transitions = true, updates = true, cards = true, animated = true, skipped = false, quitting = false;
+bool splash = true, transitions = true, updates = true, cards = true, animated = true, skipped = false, quitting = false, menuWanted = false, settingsChanged = false;
 
 bool belongsToDiscord(HANDLE process) {
     wchar_t path[2048];
@@ -68,6 +74,15 @@ LRESULT CALLBACK handle(HWND window, UINT message, WPARAM wide, LPARAM low) {
         return 0;
     case WM_LBUTTONDOWN:
         skipped = true;
+        return 0;
+    case trayMessage:
+        menuWanted |= low == WM_LBUTTONUP || low == WM_RBUTTONUP;
+        return 0;
+    case WM_HOTKEY:
+        menuWanted = true;
+        return 0;
+    case settings::changed:
+        settingsChanged = true;
         return 0;
     }
     return DefWindowProcW(window, message, wide, low);
@@ -318,7 +333,7 @@ class UpdateCheck {
                 CloseHandle(process);
                 process = nullptr;
             }
-        } else if (updates && !done && now() - checked > updateInterval) {
+        } else if (updates && !done && settings::isOn(root, L"update-notice") && now() - checked > updateInterval) {
             checked = now();
             process = run(L"\"" + root + L"runtime\\node.exe\" \"" + root + L"mod\\scripts\\launch.ts\" --directory \"" +
                           root.substr(0, root.size() - 1) + L"\" --check-update" + options);
@@ -331,11 +346,80 @@ class UpdateCheck {
     bool done = false;
 };
 
-void watchDiscord() {
+/** Puts the icon of the menu into the tray and offers its hotkey while Discord is in front. */
+class MenuAccess {
+  public:
+    explicit MenuAccess(HWND window) : window(window) {}
+    ~MenuAccess() {
+        show(false);
+        listen(false);
+    }
+
+    void show(bool wanted) {
+        // Explorer forgets the icons when it restarts, so this repeats now and then.
+        if (wanted == shown && (!wanted || now() - placed < 10)) {
+            return;
+        }
+        NOTIFYICONDATAW data = {};
+        data.cbSize = sizeof(data);
+        data.hWnd = window;
+        data.uID = 1;
+        data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        data.uCallbackMessage = trayMessage;
+        data.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+        lstrcpynW(data.szTip, offer::russian() ? L"Меню P3R (Ctrl+Alt+P)" : L"P3R menu (Ctrl+Alt+P)", ARRAYSIZE(data.szTip));
+        if (!wanted) {
+            Shell_NotifyIconW(NIM_DELETE, &data);
+        } else if (!Shell_NotifyIconW(NIM_MODIFY, &data)) {
+            Shell_NotifyIconW(NIM_ADD, &data);
+        }
+        shown = wanted;
+        placed = now();
+    }
+
+    void listen(bool wanted) {
+        if (wanted != listening) {
+            listening = wanted;
+            wanted ? RegisterHotKey(window, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P') : UnregisterHotKey(window, 1);
+        }
+    }
+
+  private:
+    HWND window;
+    bool shown = false, listening = false;
+    double placed = 0;
+};
+
+void openMenu() {
+    if (HWND open = FindWindowW(menuClass, nullptr)) {
+        SetForegroundWindow(open);
+        return;
+    }
+    wchar_t program[MAX_PATH];
+    GetModuleFileNameW(nullptr, program, MAX_PATH);
+    // A backslash before the quote would escape it.
+    if (HANDLE process = run(L"\"" + std::wstring(program) + L"\" \"" + builds.substr(0, builds.size() - 1) + L"\" --menu" + options)) {
+        AllowSetForegroundWindow(GetProcessId(process));
+        CloseHandle(process);
+    }
+}
+
+void watchDiscord(HWND control) {
     HANDLE process = nullptr;
     HWND known = nullptr;
-    std::unique_ptr<Watcher> watcher(transitions ? new Watcher : nullptr);
-    std::unique_ptr<Notices> notices(cards ? new Notices(instance, animated) : nullptr);
+    std::unique_ptr<Watcher> watcher;
+    std::unique_ptr<Notices> notices;
+    MenuAccess access(control);
+    auto applySettings = [&] {
+        bool watch = transitions && settings::isOn(root, L"transitions"), show = cards && settings::isOn(root, L"cards");
+        if (watch != !!watcher) {
+            watcher.reset(watch ? new Watcher : nullptr);
+        }
+        if (show != !!notices) {
+            notices.reset(show ? new Notices(instance, animated) : nullptr);
+        }
+    };
+    applySettings();
     UpdateCheck update;
     double searching = now();
     while (!quitting) {
@@ -359,14 +443,24 @@ void watchDiscord() {
         if (process) {
             update.look();
         }
+        if (settingsChanged) {
+            settingsChanged = false;
+            applySettings();
+        }
+        if (menuWanted) {
+            menuWanted = false;
+            openMenu();
+        }
 
         HWND window = GetForegroundWindow();
         int rest = 250;
-        if (watcher && process && window && (window == known || isDiscord(window))) {
-            known = window;
+        bool front = process && window && (window == known || isDiscord(window));
+        known = front ? window : nullptr;
+        access.show(process);
+        access.listen(front);
+        if (watcher && front) {
             rest = watcher->look(window);
         } else if (watcher) {
-            known = nullptr;
             watcher->forget();
         }
         MsgWaitForMultipleObjects(0, nullptr, FALSE, rest, QS_ALLINPUT);
@@ -502,6 +596,208 @@ void offerUpdate(const std::wstring &version) {
     }
 }
 
+LRESULT CALLBACK handleMenu(HWND window, UINT message, WPARAM wide, LPARAM low) {
+    switch (message) {
+    case WM_CLOSE:
+        quitting = true;
+        return 0;
+    case WM_KEYDOWN:
+        menuKey = (int)wide;
+        return 0;
+    case WM_LBUTTONUP:
+        menuClicked = true;
+        return 0;
+    case WM_NCHITTEST: {
+        RECT area;
+        GetWindowRect(window, &area);
+        float scale = (area.right - area.left) / menu::width;
+        return menu::isHandle(((short)LOWORD(low) - area.left) / scale, ((short)HIWORD(low) - area.top) / scale) ? HTCAPTION : HTCLIENT;
+    }
+    }
+    return DefWindowProcW(window, message, wide, low);
+}
+
+/** Runs the launcher without a window for one of its small tasks. */
+HANDLE runTask(const wchar_t *task) {
+    return run(L"\"" + root + L"runtime\\node.exe\" \"" + root + L"mod\\scripts\\launch.ts\" --directory \"" + root.substr(0, root.size() - 1) + L"\" " + task + options);
+}
+
+int showMenu() {
+    using namespace menu;
+    CreateMutexW(nullptr, FALSE, menuClass);
+    Gdiplus::GdiplusStartupInput input;
+    ULONG_PTR token;
+    if (GetLastError() == ERROR_ALREADY_EXISTS || Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
+        return 1;
+    }
+    WNDCLASSW type = {};
+    type.lpfnWndProc = handleMenu;
+    type.hInstance = instance;
+    type.hCursor = LoadCursorW(nullptr, (PCWSTR)IDC_ARROW);
+    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    type.lpszClassName = menuClass;
+    RegisterClassW(&type);
+
+    RECT work;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    float scale = std::min({GetDpiForSystem() / 96.f, (work.right - work.left) * .95f / menu::width, (work.bottom - work.top) * .95f / menu::height});
+    SIZE size = {(LONG)(menu::width * scale), (LONG)(menu::height * scale)};
+    Overlay overlay(instance, {(work.left + work.right - size.cx) / 2, (work.top + work.bottom - size.cy) / 2}, size, menuClass, false);
+    if (!overlay.ready()) {
+        return 1;
+    }
+    TextWriter writer;
+    View view;
+    auto refresh = [&] {
+        std::wstring state = settings::readText(root + L"state.json"), other = settings::jsonValue(state, L"\"previous\"", L"version");
+        view.versions = L"P3R " + settings::jsonValue(settings::readText(root + L"mod\\release.json"), L"", L"version") + L"   Discord " +
+                        settings::jsonValue(state, L"\"current\"", L"version");
+        view.other = GetFileAttributesW((builds + settings::jsonValue(state, L"\"previous\"", L"directory")).c_str()) != INVALID_FILE_ATTRIBUTES ? other : L"";
+        for (int index = 0; index < toggles; index++) {
+            view.on[index] = settings::isOn(root, items[index].setting) && options.find(items[index].option) == std::wstring::npos;
+        }
+    };
+    refresh();
+
+    HANDLE task = nullptr;
+    int job = none;
+    auto say = [&](const wchar_t *russian, const wchar_t *english) { view.status = offer::russian() ? russian : english; };
+    auto restart = [&] {
+        endDiscord();
+        CloseHandle(run(L"\"" + root + L"Discord P3R.exe\"" + options));
+        quitting = true;
+    };
+    auto choose = [&](int item) {
+        view.status.clear();
+        if (item < toggles) {
+            if (options.find(items[item].option) != std::wstring::npos) {
+                say(L"Это выключено параметром в ярлыке Discord P3R.", L"An option in the Discord P3R shortcut turns this off.");
+                return;
+            }
+            if (!settings::set(root, items[item].setting, !view.on[item])) {
+                say(L"Не удалось сохранить настройку.", L"The setting could not be saved.");
+            }
+            for (HWND player = nullptr; (player = FindWindowExW(nullptr, player, windowClass, nullptr));) {
+                PostMessageW(player, settings::changed, 0, 0);
+            }
+            refresh();
+            return;
+        }
+        if (task) {
+            say(L"Подождите, предыдущее действие ещё выполняется.", L"Please wait for the previous action.");
+            return;
+        }
+        if (item == switchBuild && view.other.empty()) {
+            say(L"Другой сборки пока нет. Она появится после обновления.", L"There is no other build yet. An update leaves one.");
+            return;
+        }
+        // Both close Discord, which also ends a call.
+        if ((item == switchBuild || item == restartDiscord) && view.armed != item) {
+            view.armed = item;
+            say(L"Discord закроется, звонок прервётся. Нажмите ещё раз.", L"This closes Discord and ends a call. Press again.");
+            return;
+        }
+        view.armed = none;
+        if (item == restartDiscord) {
+            restart();
+            return;
+        }
+        task = runTask(item == checkUpdate ? L"--check-update" : item == switchBuild ? L"--switch-build" : L"--report");
+        job = item;
+        say(L"Секунду…", L"One moment…");
+    };
+
+    double start = now(), marker = 0, last = start;
+    bool stale = true, raised = false;
+    POINT pointer;
+    GetCursorPos(&pointer);
+    while (!quitting) {
+        dispatchMessages();
+        DWORD code = 1;
+        if (task && WaitForSingleObject(task, 0) != WAIT_TIMEOUT) {
+            GetExitCodeProcess(task, &code);
+            CloseHandle(task);
+            task = nullptr;
+            stale = true;
+            if (job == checkUpdate && code == updateFound) {
+                say(L"Вышла новая версия мода.", L"There is a new version of the mod.");
+            } else if (code != 0) {
+                say(L"Не получилось. Причина записана в отчёте об ошибке.", L"That did not work. The bug report has the reason.");
+            } else if (job == checkUpdate) {
+                say(L"Новых версий мода нет.", L"The mod is up to date.");
+            } else if (job == switchBuild) {
+                restart();
+                break;
+            } else {
+                say(L"Отчёт открыт. Он никуда не отправлен.", L"The report is open. It was not sent anywhere.");
+                ShellExecuteW(nullptr, L"open", (root + L"report.txt").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+        }
+
+        RECT area;
+        POINT cursor;
+        GetWindowRect(overlay.handle(), &area);
+        GetCursorPos(&cursor);
+        overlay.move({area.left, area.top});
+        int pointed = itemAt((cursor.x - area.left) / scale, (cursor.y - area.top) / scale);
+        int before = view.selected;
+        // The arrow keys keep their choice until the mouse moves.
+        if (pointed >= 0 && (cursor.x != pointer.x || cursor.y != pointer.y || menuClicked)) {
+            view.selected = pointed;
+        }
+        pointer = cursor;
+        bool chosen = menuClicked && pointed >= 0;
+        quitting |= (menuClicked && pointed == closeButton) || menuKey == VK_ESCAPE;
+        if (menuKey == VK_DOWN || menuKey == VK_UP) {
+            view.selected = (view.selected + (menuKey == VK_DOWN ? 1 : count - 1)) % count;
+        }
+        chosen |= menuKey == VK_RETURN || menuKey == VK_SPACE;
+        stale |= view.selected != before || chosen || view.closeHovered != (pointed == closeButton);
+        view.closeHovered = pointed == closeButton;
+        if (view.selected != before) {
+            view.armed = none;
+            if (!task) {
+                view.status.clear();
+            }
+        }
+        menuClicked = false;
+        menuKey = 0;
+        if (chosen) {
+            choose(view.selected);
+        }
+
+        double time = now(), passed = time - last;
+        last = time;
+        double target = rowTop(view.selected);
+        marker = !animated || !marker || fabs(target - marker) < .5 ? target : marker + (target - marker) * std::min(1., passed * 22);
+        view.marker = (float)marker;
+        double age = animated ? time - start : introLength;
+        bool moving = age < introLength + .1 || marker != target;
+        if (stale || moving) {
+            overlay.present(
+                [&](Gdiplus::Graphics &graphics) {
+                    graphics.ScaleTransform(scale, scale);
+                    draw(graphics, view, age);
+                },
+                [&](HDC canvas, SIZE area) {
+                    if (age > textDelay) {
+                        writer.draw(canvas, area, scale, [&](TextWriter &text) { write(text, view); });
+                    }
+                });
+            stale = false;
+        }
+        if (!raised) {
+            raised = true;
+            SetForegroundWindow(overlay.handle());
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, moving ? 8 : 40, QS_ALLINPUT);
+    }
+    if (task) {
+        CloseHandle(task);
+    }
+    return 0;
+}
+
 void explainMissingTheme() {
     MessageBoxW(nullptr,
                 offer::russian() ? L"Discord изменил формат тем, поэтому эта версия запущена без темы Persona 3 Reload. Тема вернётся с обновлением мода."
@@ -531,7 +827,7 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     instance = handleOfInstance;
     builds = std::wstring(arguments[1]) + L"\\";
     root = builds.substr(0, builds.find_last_of(L"\\/", builds.size() - 2) + 1);
-    bool replace = false;
+    bool replace = false, menu = false;
     std::wstring version;
     for (int index = 2; index < count; index++) {
         std::wstring argument = arguments[index];
@@ -540,6 +836,8 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
         } else if (argument == L"--unthemed") {
             explainMissingTheme();
             return 0;
+        } else if (argument == L"--menu") {
+            menu = true;
         } else if (argument == L"--replace") {
             replace = true;
         } else {
@@ -554,11 +852,14 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     // Respect "Animation effects" in Windows settings.
     BOOL animations = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-    splash = splash && animations && !replace;
+    splash = splash && animations && !replace && settings::isOn(root, L"splash");
     transitions = transitions && animations;
     animated = animations;
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (menu) {
+        return showMenu();
+    }
     WNDCLASSW type = {};
     type.lpfnWndProc = handle;
     type.hInstance = instance;
@@ -571,7 +872,7 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     }
     RegisterClassW(&type);
     // Lets the launcher and the installer ask this program to end at any time.
-    CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"Discord P3R", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+    HWND control = CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"Discord P3R", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token;
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
@@ -594,7 +895,7 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
         if (!icon.empty() && SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
             updateShortcuts(root, icon);
         }
-        watchDiscord();
+        watchDiscord(control);
     }
     return 0;
 }

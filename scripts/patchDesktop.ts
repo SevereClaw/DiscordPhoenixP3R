@@ -23,7 +23,11 @@ import { createStallGuard } from "./lib/stallGuard.ts";
 import { describeError } from "./lib/updater.ts";
 
 /** Tells the launcher what an exit code cannot. */
-export type PatcherMessage = "download-failed" | "unthemed";
+export interface PatcherMessage {
+    downloadFailed?: boolean;
+    unthemed?: boolean;
+    log?: string;
+}
 
 const progress = createProgressDisplay();
 let downloading = false;
@@ -248,8 +252,9 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
             onWarning(message) {
                 progress.clear();
                 console.warn(message);
+                report({ log: message });
             },
-            onUnthemed: () => report("unthemed")
+            onUnthemed: () => report({ unthemed: true })
         };
         if (zip) {
             progress.message("Patching and compressing the app…");
@@ -273,9 +278,7 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
 }
 
 main().catch(error => {
-    if (downloading) {
-        report("download-failed");
-    }
+    report({ downloadFailed: downloading, log: describeError(error) });
     progress.clear();
     console.error(describeError(error));
     process.exitCode = 1;

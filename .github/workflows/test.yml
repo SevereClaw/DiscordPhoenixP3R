@@ -29,11 +29,12 @@ jobs:
                   node-version: 24
             - run: sudo apt-get update && sudo apt-get install -y nsis g++-mingw-w64-x86-64-win32
             - run: installer/build.sh
-            - name: Build the preview of the notification cards
+            - name: Build the preview of the cards and the menu
               run: |
                   x86_64-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -static -D_WIN32_WINNT=0x0A00 -municode \
-                      -o installer/dist/runtime/cards.exe tests/cards.cpp \
+                      -o installer/dist/runtime/preview.exe tests/preview.cpp \
                       -lgdiplus -lgdi32 -lole32 -luuid -ld2d1 -ldwrite -ldwmapi -lruntimeobject -lshlwapi
+                  cp tests/menu.ps1 installer/dist/runtime
             - uses: actions/upload-artifact@v4
               with:
                   name: DiscordPhoenixP3R-Setup
@@ -72,12 +73,20 @@ jobs:
                   Remove-Item mod -Recurse
                   Copy-Item backup mod.old -Recurse
                   Test-Launcher "Missing" $true
-            - name: Draw the notification cards
+            - name: Draw the cards and the menu
               run: |
-                  $cards = Start-Process .\runtime\cards.exe cards.png -Wait -PassThru -NoNewWindow
-                  if ($cards.ExitCode -ne 0) { exit 1 }
+                  $preview = Start-Process .\runtime\preview.exe "cards.png menu-ru.png menu-en.png" -Wait -PassThru -NoNewWindow
+                  if ($preview.ExitCode -ne 0) { exit 1 }
+            - name: Use the menu
+              run: .\runtime\menu.ps1
             - uses: actions/upload-artifact@v4
+              if: always()
               with:
-                  name: cards
-                  path: cards.png
+                  name: preview
+                  path: "*.png"
                   retention-days: 7
+            - if: always()
+              run: |
+                  foreach ($name in "menu-ru", "menu-en", "screen") {
+                      ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\$name.png")) -split '(.{4000})').Where({ $_ }) | ForEach-Object { "$($name):$_" }
+                  }

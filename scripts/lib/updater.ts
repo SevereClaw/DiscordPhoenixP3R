@@ -21,7 +21,8 @@ interface Build {
 interface State {
     current?: Build;
     previous?: Build;
-    failed?: { version: string; mod: string; at: number };
+    /** `chosen` is set when the user went back to another build, which holds until there is a newer one. */
+    failed?: { version: string; mod: string; at: number; chosen?: boolean };
 }
 
 /** The download failed, which says nothing about whether the version can be patched. */
@@ -118,9 +119,14 @@ export async function updateApp({ root, mod, lookup, build, log, checkOnly, now 
         return installed;
     }
     const { failed } = state;
-    if (installed && failed?.version === version && failed.mod === mod && now() - failed.at < retryDelay) {
-        log(`Discord ${version} did not work earlier, starting ${current.version}.`);
-        return installed;
+    if (installed && failed?.version === version && failed.mod === mod) {
+        if (failed.chosen) {
+            return installed;
+        }
+        if (now() - failed.at < retryDelay) {
+            log(`Discord ${version} did not work earlier, starting ${current.version}.`);
+            return installed;
+        }
     }
 
     if (checkOnly) {
@@ -152,6 +158,18 @@ export async function updateApp({ root, mod, lookup, build, log, checkOnly, now 
     const kept = [current, previous].flatMap(build => (build ? [build.directory] : []));
     await prune(builds, new Set([directory, ...kept]));
     return destination;
+}
+
+/** Switches to the other installed build. Returns its version, if there is one. */
+export async function switchBuild(root: string, now = Date.now) {
+    const statePath = join(root, "state.json");
+    const { current, previous } = await readState(statePath);
+    if (!current || !previous || !existsSync(join(root, "builds", previous.directory))) {
+        return;
+    }
+    const failed = { version: current.version, mod: current.mod, at: now(), chosen: true };
+    await writeState(statePath, { current: previous, previous: current, failed });
+    return previous.version;
 }
 
 export interface StartOptions {

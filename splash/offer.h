@@ -9,7 +9,8 @@ using namespace Gdiplus;
 const float width = 440, height = 168;
 enum class Button { none, update, later };
 
-inline bool russian() { return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN; }
+inline LANGID language = GetUserDefaultUILanguage();
+inline bool russian() { return PRIMARYLANGID(language) == LANG_RUSSIAN; }
 
 /** The left edges of the buttons at their top. They lean like everything else. */
 const float buttonTop = 104, buttonBottom = 138, buttonLean = 9, updateLeft = 118, laterLeft = 268, buttonWidth = 138;
