@@ -366,7 +366,7 @@ class MenuAccess {
         data.uID = 1;
         data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         data.uCallbackMessage = trayMessage;
-        data.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+        data.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(3), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
         lstrcpynW(data.szTip, offer::russian() ? L"Меню P3R (Ctrl+Alt+P)" : L"P3R menu (Ctrl+Alt+P)", ARRAYSIZE(data.szTip));
         if (!wanted) {
             Shell_NotifyIconW(NIM_DELETE, &data);
@@ -634,7 +634,7 @@ int showMenu() {
     type.lpfnWndProc = handleMenu;
     type.hInstance = instance;
     type.hCursor = LoadCursorW(nullptr, (PCWSTR)IDC_ARROW);
-    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(3));
     type.lpszClassName = menuClass;
     RegisterClassW(&type);
 

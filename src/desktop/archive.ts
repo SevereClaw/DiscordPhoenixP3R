@@ -4,6 +4,7 @@ import type { Progress } from "../shared/progress.ts";
 import { compressFile, type Entry, pack, storeFile } from "../shared/zip.ts";
 import type { architectures, platforms } from "./download.ts";
 import { patchExperimentSettings } from "./experiments/settings.ts";
+import { modIcon, patchIcon, patchTray } from "./theme/icon.ts";
 import { patchTheme } from "./theme/patch.ts";
 
 const executables = {
@@ -174,6 +175,15 @@ export async function* desktopFiles(
                         onUnthemed?.();
                     }
                 }
+                if (theme && platform === "win") {
+                    try {
+                        patchIcon(bytes, await modIcon());
+                        await patchTray(bytes);
+                    } catch (error) {
+                        const reason = error instanceof Error ? error.message : String(error);
+                        onWarning?.(`Could not change every icon of ${name}. ${reason}`);
+                    }
+                }
                 let position = 0;
                 file = new ReadableStream({
                     pull(controller) {
@@ -185,6 +195,9 @@ export async function* desktopFiles(
                         }
                     }
                 });
+            } else if (theme && platform === "win" && name === "app.ico") {
+                await input.skip(size);
+                file = new Blob([await modIcon()]).stream();
             } else {
                 file = input.stream(size);
             }

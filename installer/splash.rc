@@ -1,5 +1,6 @@
 1 ICON "icon.ico"
 2 RCDATA "icon.ico"
+3 ICON "menu.ico"
 1 VERSIONINFO
 FILEVERSION 1,6,0,0
 BEGIN
