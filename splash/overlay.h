@@ -28,12 +28,19 @@ class Overlay {
     void move(POINT place) { position = place; }
 
     template <class Draw> void present(Draw draw) {
+        present(draw, [](HDC, SIZE) {});
+    }
+
+    /** `finish` draws on top of `draw` without GDI+. */
+    template <class Draw, class Finish> void present(Draw draw, Finish finish) {
         {
             Gdiplus::Bitmap frame(size.cx, size.cy, size.cx * 4, PixelFormat32bppPARGB, (BYTE *)pixels);
             Gdiplus::Graphics graphics(&frame);
             graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
             draw(graphics);
         }
+        finish(memory, size);
+        GdiFlush();
         POINT origin = {0, 0};
         BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
         UpdateLayeredWindow(window, screen, &position, &size, memory, &origin, 0, &blend, ULW_ALPHA);

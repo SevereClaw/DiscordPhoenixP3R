@@ -1,6 +1,7 @@
 // Shows Discord's notifications as cards in the style of the game.
 #pragma once
 #include "overlay.h"
+#include "text.h"
 #include "toasts.h"
 #include <algorithm>
 #include <atomic>
@@ -15,43 +16,69 @@ const wchar_t noticeClass[] = L"DiscordP3RNotice";
 namespace notice {
 using namespace Gdiplus;
 
-const float width = 400, height = 112, buttonsHeight = 40, buttonWidth = 124, buttonGap = 14;
+const float width = 400, height = 112, buttonsHeight = 40, buttonsLeft = 96, buttonsWidth = 248, buttonGap = 14;
+const TextWriter::Style title = {16, 22, true, false, false}, body = {14, 19, false, true, false}, label = {13, 18, true, false, true};
 
 inline float cardHeight(const Toast &toast) { return height + (toast.buttons.empty() ? 0 : buttonsHeight); }
-inline float buttonLeft(size_t index) { return 96 + index * (buttonWidth + buttonGap); }
 
-enum : int { nowhere = -3, close = -2, body = -1 };
+struct Buttons {
+    size_t count;
+    float left[2], width[2];
+};
 
-/** Returns the part of the card at a point: the body, the cross, or the index of a button. */
-inline int partAt(const Toast &toast, float x, float y) {
+/** Buttons are equally wide unless a long caption needs the space of a short one. */
+inline Buttons arrange(const Toast &toast, TextWriter &text) {
+    Buttons buttons = {std::min<size_t>(toast.buttons.size(), 2), {}, {}};
+    const float half = buttonsWidth / 2;
+    for (size_t index = 0; index < buttons.count; index++) {
+        buttons.width[index] = std::max(48.f, ceilf(text.measure(toast.buttons[index].first, label)) + 20);
+    }
+    if (buttons.count == 1) {
+        buttons.width[0] = std::clamp(buttons.width[0], half, buttonsWidth);
+    } else if (buttons.count == 2) {
+        float &first = buttons.width[0], &second = buttons.width[1];
+        first = first > half && second < half ? std::min(first, buttonsWidth - second) : second > half && first < half ? std::max(first, buttonsWidth - second) : half;
+        second = buttonsWidth - first;
+    }
+    buttons.left[0] = buttonsLeft;
+    buttons.left[1] = buttonsLeft + buttons.width[0] + buttonGap;
+    return buttons;
+}
+
+enum : int { nowhere = -3, close = -2, whole = -1 };
+
+/** Returns the part of the card at a point: the card itself, the cross, or the index of a button. */
+inline int partAt(const Toast &toast, const Buttons &buttons, float x, float y) {
     if (x < 8 || y < 8 || x > width - 8 || y > cardHeight(toast) - 8) {
         return nowhere;
     }
     if (x > width - 44 && y < 36) {
         return close;
     }
-    for (size_t index = 0; index < toast.buttons.size() && index < 2; index++) {
-        if (y > height - 12 && x > buttonLeft(index) - 8 && x < buttonLeft(index) + buttonWidth) {
+    for (size_t index = 0; index < buttons.count; index++) {
+        if (y > height - 12 && x > buttons.left[index] - 8 && x < buttons.left[index] + buttons.width[index]) {
             return (int)index;
         }
     }
-    return body;
+    return whole;
 }
 
-inline void draw(Graphics &g, const Toast &toast, Image *picture, int hovered, double age) {
+inline float leanOf(const Toast &toast) { return (cardHeight(toast) - 18) * .2f; }
+
+/** Draws everything but the text. */
+inline void draw(Graphics &g, const Toast &toast, const Buttons &buttons, Image *picture, int hovered, double age) {
     using scene::rgba;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-    float bottom = cardHeight(toast) - 10, lean = (bottom - 8) * .2f;
+    float bottom = cardHeight(toast) - 10, lean = leanOf(toast);
     // `right` belongs to the lower edge.
     auto slab = [&](float right, const Brush &brush) {
         PointF points[] = {{8 + lean, 8}, {right + lean, 8}, {right, bottom}, {8, bottom}};
         g.FillPolygon(&brush, points, 4);
     };
 
-    SolidBrush cyan(rgba(0x45d9ff)), white(rgba(0xffffff)), pale(rgba(0xcdeeff)), navy(rgba(0x030d33));
+    SolidBrush cyan(rgba(0x45d9ff));
     PointF shade[] = {{lean, 16}, {width - 1, 16}, {width - 1 - lean, bottom + 8}, {0, bottom + 8}};
     SolidBrush blue(rgba(0x1a5cff, .92));
     g.FillPolygon(&blue, shade, 4);
@@ -96,28 +123,14 @@ inline void draw(Graphics &g, const Toast &toast, Image *picture, int hovered, d
     Pen ring(rgba(0x45d9ff), 3);
     g.DrawEllipse(&ring, face);
 
-    Font title(L"Segoe UI", 16, FontStyleBold, UnitPixel), text(L"Segoe UI", 14, FontStyleRegular, UnitPixel), label(L"Segoe UI", 13, FontStyleBold, UnitPixel);
-    StringFormat line(StringFormatFlagsNoWrap), lines(StringFormatFlagsLineLimit), centered(StringFormatFlagsNoWrap);
-    line.SetTrimming(StringTrimmingEllipsisCharacter);
-    lines.SetTrimming(StringTrimmingEllipsisCharacter);
-    centered.SetTrimming(StringTrimmingEllipsisCharacter);
-    centered.SetAlignment(StringAlignmentCenter);
-    centered.SetLineAlignment(StringAlignmentCenter);
-    std::wstring message;
-    for (size_t index = 1; index < toast.lines.size(); index++) {
-        message += (index > 1 ? L"\n" : L"") + toast.lines[index];
-    }
-    g.DrawString(toast.lines.empty() ? L"Discord" : toast.lines[0].c_str(), -1, &title, RectF(79 + lean, 18, width - 125 - lean, 24), &line, &white);
-    g.DrawString(message.c_str(), -1, &text, RectF(79 + lean, 42, width - 113 - lean, 42), &lines, &pale);
-
     if (hovered != nowhere) {
         Pen cross(rgba(hovered == close ? 0xffffff : 0x7eeaff), 2);
         g.DrawLine(&cross, width - 33, 18.f, width - 23, 28.f);
         g.DrawLine(&cross, width - 23, 18.f, width - 33, 28.f);
     }
-    for (size_t index = 0; index < toast.buttons.size() && index < 2; index++) {
-        float left = buttonLeft(index), top = height - 10, base = top + 28;
-        const PointF button[] = {{left, top}, {left + buttonWidth, top}, {left + buttonWidth - 6, base}, {left - 6, base}};
+    for (size_t index = 0; index < buttons.count; index++) {
+        float left = buttons.left[index], right = left + buttons.width[index], top = height - 10, base = top + 28;
+        const PointF button[] = {{left, top}, {right, top}, {right - 6, base}, {left - 6, base}};
         bool bright = hovered == (int)index;
         SolidBrush fill(index ? rgba(0x45d9ff, bright ? .35 : .1) : rgba(bright ? 0x7eeaff : 0xffffff));
         g.FillPolygon(&fill, button, 4);
@@ -125,7 +138,19 @@ inline void draw(Graphics &g, const Toast &toast, Image *picture, int hovered, d
             Pen border(rgba(0x7eeaff), 1.5f);
             g.DrawPolygon(&border, button, 4);
         }
-        g.DrawString(toast.buttons[index].first.c_str(), -1, &label, RectF(left - 3, top, buttonWidth, 28), &centered, index ? &white : &navy);
+    }
+}
+
+inline void write(TextWriter &text, const Toast &toast, const Buttons &buttons) {
+    float left = 82 + leanOf(toast);
+    std::wstring message;
+    for (size_t index = 1; index < toast.lines.size(); index++) {
+        message += (index > 1 ? L"\n" : L"") + toast.lines[index];
+    }
+    text.write(toast.lines.empty() ? L"Discord" : toast.lines[0], title, left, 19, width - 46 - left, 22, 0xffffff);
+    text.write(message, body, left, 43, width - 34 - left, 38, 0xcdeeff);
+    for (size_t index = 0; index < buttons.count; index++) {
+        text.write(toast.buttons[index].first, label, buttons.left[index] - 1, height - 10, buttons.width[index] - 4, 28, index ? 0xffffff : 0x030d33);
     }
 }
 } // namespace notice
@@ -142,6 +167,7 @@ class Notices {
   private:
     struct Card {
         Toast toast;
+        notice::Buttons buttons;
         std::unique_ptr<Overlay> overlay;
         std::unique_ptr<Gdiplus::Image> picture;
         double born, left, place = -1;
@@ -153,6 +179,7 @@ class Notices {
     bool animated, moving = false;
     std::atomic<bool> ending{false};
     std::vector<Card> cards;
+    std::unique_ptr<TextWriter> writer;
     static inline thread_local bool clicked = false;
     std::thread thread;
 
@@ -202,9 +229,11 @@ class Notices {
                 type.hCursor = LoadCursorW(nullptr, (PCWSTR)IDC_HAND);
                 type.lpszClassName = noticeClass;
                 RegisterClassW(&type);
+                writer = std::make_unique<TextWriter>();
                 watch(banners, center, toasts);
             }
         }
+        writer.reset();
         RoUninitialize();
     }
 
@@ -266,7 +295,7 @@ class Notices {
         }
         float scale = GetDpiForSystem() / 96.f;
         SIZE size = {(LONG)(notice::width * scale), (LONG)(notice::cardHeight(toast) * scale)};
-        Card card = {toast, std::make_unique<Overlay>(instance, POINT{-32000, -32000}, size, noticeClass), nullptr, now(), shownFor};
+        Card card = {toast, notice::arrange(toast, *writer), std::make_unique<Overlay>(instance, POINT{-32000, -32000}, size, noticeClass), nullptr, now(), shownFor};
         if (!path.empty()) {
             card.picture = std::make_unique<Gdiplus::Image>(path.c_str());
         }
@@ -309,7 +338,7 @@ class Notices {
                 away = std::max(away, scene::easeIn(1 - std::max(0., card.left) / slide));
             }
             POINT place = {(LONG)(work.right - (notice::width + 8) * scale + away * (notice::width + 12) * scale), (LONG)card.place};
-            int part = notice::partAt(card.toast, (cursor.x - place.x) / scale, (cursor.y - place.y) / scale);
+            int part = notice::partAt(card.toast, card.buttons, (cursor.x - place.x) / scale, (cursor.y - place.y) / scale);
             if (part == notice::nowhere ? !card.toast.call : false) {
                 card.left -= passed;
             } else if (part != notice::nowhere && card.left > slide) {
@@ -318,17 +347,19 @@ class Notices {
             // A card that only waits stays as it is.
             if (age < lightLength || part != card.drawnPart || place.x != card.drawnAt.x || place.y != card.drawnAt.y) {
                 card.overlay->move(place);
-                card.overlay->present([&](Gdiplus::Graphics &graphics) {
-                    graphics.ScaleTransform(scale, scale);
-                    notice::draw(graphics, card.toast, card.picture.get(), part, animated ? age : lightLength);
-                });
+                card.overlay->present(
+                    [&](Gdiplus::Graphics &graphics) {
+                        graphics.ScaleTransform(scale, scale);
+                        notice::draw(graphics, card.toast, card.buttons, card.picture.get(), part, animated ? age : lightLength);
+                    },
+                    [&](HDC canvas, SIZE size) { writer->draw(canvas, size, scale, [&](TextWriter &text) { notice::write(text, card.toast, card.buttons); }); });
                 card.drawnPart = part;
                 card.drawnAt = place;
                 moving = true;
             }
             if (click && part != notice::nowhere) {
                 if (part != notice::close) {
-                    center.answer(card.toast, part == notice::body ? card.toast.launch : card.toast.buttons[part].second);
+                    center.answer(card.toast, part == notice::whole ? card.toast.launch : card.toast.buttons[part].second);
                 }
                 card.left = 0;
                 click = false;

@@ -29,6 +29,11 @@ jobs:
                   node-version: 24
             - run: sudo apt-get update && sudo apt-get install -y nsis g++-mingw-w64-x86-64-win32
             - run: installer/build.sh
+            - name: Build the preview of the notification cards
+              run: |
+                  x86_64-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -static -D_WIN32_WINNT=0x0A00 -municode \
+                      -o installer/dist/runtime/cards.exe tests/cards.cpp \
+                      -lgdiplus -lgdi32 -lole32 -luuid -ld2d1 -ldwrite -ldwmapi -lruntimeobject -lshlwapi
             - uses: actions/upload-artifact@v4
               with:
                   name: DiscordPhoenixP3R-Setup
@@ -67,3 +72,12 @@ jobs:
                   Remove-Item mod -Recurse
                   Copy-Item backup mod.old -Recurse
                   Test-Launcher "Missing" $true
+            - name: Draw the notification cards
+              run: |
+                  $cards = Start-Process .\runtime\cards.exe cards.png -Wait -PassThru -NoNewWindow
+                  if ($cards.ExitCode -ne 0) { exit 1 }
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: cards
+                  path: cards.png
+                  retention-days: 7
