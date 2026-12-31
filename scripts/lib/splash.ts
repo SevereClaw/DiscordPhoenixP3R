@@ -1,18 +1,14 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { type Release, releases } from "./modUpdate.ts";
+import { readRelease, releases } from "./modUpdate.ts";
 
 /** The hash in the name lets a new animation be installed while the old one is still playing. */
 function splashPath(mod: string, sha256: string) {
     return join(dirname(mod), "runtime", `splash-${sha256.slice(0, 8)}.exe`);
-}
-
-async function readRelease(mod: string) {
-    return JSON.parse(await readFile(join(mod, "release.json"), "utf8")) as Release;
 }
 
 /** Downloads the animation of the installed release unless the installer or an earlier start already did. */

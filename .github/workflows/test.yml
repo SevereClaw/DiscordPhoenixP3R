@@ -34,3 +34,36 @@ jobs:
                   name: DiscordPhoenixP3R-Setup
                   path: installer/dist/DiscordPhoenixP3R-Setup.exe
                   retention-days: 7
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: launcher
+                  path: |
+                      installer/dist/Discord P3R.exe
+                      installer/dist/mod
+                      installer/dist/runtime
+                  retention-days: 1
+    launcher:
+        needs: installer
+        runs-on: windows-latest
+        timeout-minutes: 5
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  name: launcher
+            - name: Bring back the previous mod only when the installed one is damaged
+              run: |
+                  function Test-Launcher($name, $restored) {
+                      $launcher = Start-Process ".\Discord P3R.exe" "--help" -Wait -PassThru
+                      $result = Test-Path mod\previous
+                      "${name}: exit code $($launcher.ExitCode), previous mod restored: $result"
+                      if ($launcher.ExitCode -ne 0 -or $result -ne $restored) { exit 1 }
+                  }
+                  Copy-Item mod mod.old -Recurse
+                  New-Item mod.old\previous | Out-Null
+                  Copy-Item mod.old backup -Recurse
+                  Test-Launcher "Intact" $false
+                  Set-Content mod\scripts\launch.ts 'import "./missing.ts";'
+                  Test-Launcher "Broken" $true
+                  Remove-Item mod -Recurse
+                  Copy-Item backup mod.old -Recurse
+                  Test-Launcher "Missing" $true

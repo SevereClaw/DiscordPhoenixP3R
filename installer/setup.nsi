@@ -57,6 +57,7 @@ Section
     SetOutPath "$INSTDIR"
     !insertmacro ClosePlayer
     RMDir /r "$INSTDIR\mod"
+    RMDir /r "$INSTDIR\mod.old"
     RMDir /r "$INSTDIR\runtime"
     File /r "${OUTPUT}\mod"
     File /r "${OUTPUT}\runtime"
