@@ -81,4 +81,3 @@ jobs:
                   name: cards
                   path: cards.png
                   retention-days: 7
-            - run: ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\cards.png")) -split '(.{4000})').Where({ $_ }) | ForEach-Object { "CARDS:$_" }
