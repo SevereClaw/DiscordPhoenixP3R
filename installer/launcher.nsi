@@ -27,6 +27,17 @@ Function .onInit
         SetErrorLevel 0
         Quit
     ${EndIf}
+    ; 10 means that an update has to be installed.
+    ${If} $0 != 10
+    ${AndIf} ${FileExists} "$INSTDIR\mod.old\scripts\launch.ts"
+        ; Brings back the previous mod if the installed one is damaged.
+        nsExec::Exec '${LAUNCH} --help'
+        Pop $0
+        ${If} $0 != 0
+            RMDir /r "$INSTDIR\mod"
+            Rename "$INSTDIR\mod.old" "$INSTDIR\mod"
+        ${EndIf}
+    ${EndIf}
 FunctionEnd
 
 Section

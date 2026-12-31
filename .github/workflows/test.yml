@@ -1,0 +1,87 @@
+name: Test
+
+on:
+    push:
+        branches: ["**"]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    test:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v6
+            - uses: pnpm/action-setup@v4
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 24
+                  cache: pnpm
+            - run: pnpm install --frozen-lockfile
+            - run: pnpm test
+    installer:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 24
+            - run: sudo apt-get update && sudo apt-get install -y nsis g++-mingw-w64-x86-64-win32
+            - run: installer/build.sh
+            - name: Build the preview of the cards and the menu
+              run: |
+                  x86_64-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -static -D_WIN32_WINNT=0x0A00 -municode \
+                      -o installer/dist/runtime/preview.exe tests/preview.cpp \
+                      -lgdiplus -lgdi32 -lole32 -luuid -ld2d1 -ldwrite -ldwmapi -lruntimeobject -lshlwapi
+                  cp tests/menu.ps1 installer/dist/runtime
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: DiscordPhoenixP3R-Setup
+                  path: installer/dist/DiscordPhoenixP3R-Setup.exe
+                  retention-days: 7
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: launcher
+                  path: |
+                      installer/dist/Discord P3R.exe
+                      installer/dist/mod
+                      installer/dist/runtime
+                  retention-days: 1
+    launcher:
+        needs: installer
+        runs-on: windows-latest
+        timeout-minutes: 5
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  name: launcher
+            - name: Bring back the previous mod only when the installed one is damaged
+              run: |
+                  function Test-Launcher($name, $restored) {
+                      $launcher = Start-Process ".\Discord P3R.exe" "--help" -Wait -PassThru
+                      $result = Test-Path mod\previous
+                      "${name}: exit code $($launcher.ExitCode), previous mod restored: $result"
+                      if ($launcher.ExitCode -ne 0 -or $result -ne $restored) { exit 1 }
+                  }
+                  Copy-Item mod mod.old -Recurse
+                  New-Item mod.old\previous | Out-Null
+                  Copy-Item mod.old backup -Recurse
+                  Test-Launcher "Intact" $false
+                  Set-Content mod\scripts\launch.ts 'import "./missing.ts";'
+                  Test-Launcher "Broken" $true
+                  Remove-Item mod -Recurse
+                  Copy-Item backup mod.old -Recurse
+                  Test-Launcher "Missing" $true
+            - name: Draw the cards and the menu
+              run: |
+                  $preview = Start-Process .\runtime\preview.exe "cards.png menu-ru.png menu-en.png" -Wait -PassThru -NoNewWindow
+                  if ($preview.ExitCode -ne 0) { exit 1 }
+            - name: Use the menu
+              run: .\runtime\menu.ps1
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: preview
+                  path: "*.png"
+                  retention-days: 7

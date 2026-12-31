@@ -13,10 +13,11 @@ A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color t
 - **Transitions between pages (Windows).** A shimmering slanted band sweeps over the window when you open another channel, server or tab, and the new page appears behind it.
 - **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
 - **Notifications in the style of the game (Windows).** Messages and calls appear as slanted cards. A click opens the chat, as usual. They replace the pop-ups of Windows and stay in its notification center.
+- **A menu for the mod (Windows).** Switch the animations, cards and theme, go back to the previous build of Discord, or write a bug report. Open it with the icon in the tray or with Ctrl+Alt+P in Discord.
 - **Cyan buttons.** The main buttons of the P3R theme look like the game's menu.
 - **Offers updates of the mod (Windows).** While Discord is open, a card appears when a new version of the mod is released. **Update** downloads it and restarts Discord. **Later** leaves it for the next start.
 - **Its own icon (Windows).** The shortcut and Discord's button in the taskbar show the Discord logo in the style of the game.
-- **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
+- **Falls back when an update breaks.** If a new version cannot be patched or crashes at once, the last working one starts instead. An update of the mod is installed only if it runs.
 
 ## Install on Windows
 
@@ -50,9 +51,11 @@ The first start downloads about 250–370 MB. Always start Discord with this fil
 | `--no-update-notice`      | Do not offer mod updates while Discord is open.                 |
 | `--windows-notifications` | Keep the notification pop-ups of Windows.                       |
 | `--update-only`           | Update without starting Discord.                                |
+| `--switch-build`          | Go back to the other installed build of Discord.                |
+| `--report`                | Write a report for a bug report to `report.txt`.                |
 | `--directory PATH`        | Keep the app somewhere else.                                    |
 
-On Windows, add options to the target in the properties of the **Discord P3R** shortcut, for example `"…\Discord P3R.exe" --no-splash`. This needs an installation with the installer of version 1.1.0 or newer. Both animations are also off when "Animation effects" are off in Windows settings.
+On Windows, the menu has most of these settings. You can also add options to the target in the properties of the **Discord P3R** shortcut, for example `"…\Discord P3R.exe" --no-splash`. This needs an installation with the installer of version 1.1.0 or newer. Both animations are also off when "Animation effects" are off in Windows settings.
 
 The login screen always uses Discord's own dark theme. Persona 3 Reload appears after you log in.
 

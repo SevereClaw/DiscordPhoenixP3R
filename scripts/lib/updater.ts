@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+
+import type { StartResult } from "./startProgram.ts";
 
 const retryDelay = 6 * 60 * 60 * 1000;
 const staleDelay = 24 * 60 * 60 * 1000;
@@ -10,19 +12,27 @@ interface Build {
     version: string;
     mod: string;
     directory: string;
+    /** Set until the app has started without a crash. */
+    untested?: boolean;
+    /** Set until the user has been told that the theme could not be applied. */
+    unthemed?: boolean;
 }
 
 interface State {
     current?: Build;
     previous?: Build;
-    failed?: { version: string; mod: string; at: number };
+    /** `chosen` is set when the user went back to another build, which holds until there is a newer one. */
+    failed?: { version: string; mod: string; at: number; chosen?: boolean };
 }
+
+/** The download failed, which says nothing about whether the version can be patched. */
+export class DownloadError extends Error {}
 
 export interface UpdateOptions {
     root: string;
     mod: string;
     lookup: () => Promise<string>;
-    build: (destination: string) => Promise<void>;
+    build: (destination: string) => Promise<{ unthemed?: boolean } | void>;
     log: (message: string) => void;
     /** Only look for an update, and return undefined when one has to be built. */
     checkOnly?: boolean;
@@ -109,9 +119,14 @@ export async function updateApp({ root, mod, lookup, build, log, checkOnly, now 
         return installed;
     }
     const { failed } = state;
-    if (installed && failed?.version === version && failed.mod === mod && now() - failed.at < retryDelay) {
-        log(`Discord ${version} could not be patched earlier, starting ${current.version}.`);
-        return installed;
+    if (installed && failed?.version === version && failed.mod === mod) {
+        if (failed.chosen) {
+            return installed;
+        }
+        if (now() - failed.at < retryDelay) {
+            log(`Discord ${version} did not work earlier, starting ${current.version}.`);
+            return installed;
+        }
     }
 
     if (checkOnly) {
@@ -120,13 +135,16 @@ export async function updateApp({ root, mod, lookup, build, log, checkOnly, now 
     log(installed ? `Updating Discord ${current.version} to ${version}…` : `Installing Discord ${version}…`);
     const directory = `${version}-${mod}`;
     const destination = join(builds, directory);
+    let result: { unthemed?: boolean } | void;
     try {
         if (existsSync(destination)) {
             await rm(destination, { recursive: true });
         }
-        await build(destination);
+        result = await build(destination);
     } catch (error) {
-        await writeState(statePath, { ...state, failed: { version, mod, at: now() } });
+        if (!(error instanceof DownloadError)) {
+            await writeState(statePath, { ...state, failed: { version, mod, at: now() } });
+        }
         if (!installed) {
             throw error;
         }
@@ -134,7 +152,60 @@ export async function updateApp({ root, mod, lookup, build, log, checkOnly, now 
         return installed;
     }
 
-    await writeState(statePath, { current: { version, mod, directory }, previous: current });
-    await prune(builds, new Set([directory, ...(current ? [current.directory] : [])]));
+    // A build that never ran is no use as a fallback, so an older one that did stays.
+    const previous = current?.untested && usable(state.previous) ? state.previous : current;
+    await writeState(statePath, { current: { version, mod, directory, untested: true, ...result }, previous });
+    const kept = [current, previous].flatMap(build => (build ? [build.directory] : []));
+    await prune(builds, new Set([directory, ...kept]));
     return destination;
+}
+
+/** Switches to the other installed build. Returns its version, if there is one. */
+export async function switchBuild(root: string, now = Date.now) {
+    const statePath = join(root, "state.json");
+    const { current, previous } = await readState(statePath);
+    if (!current || !previous || !existsSync(join(root, "builds", previous.directory))) {
+        return;
+    }
+    const failed = { version: current.version, mod: current.mod, at: now(), chosen: true };
+    await writeState(statePath, { current: previous, previous: current, failed });
+    return previous.version;
+}
+
+export interface StartOptions {
+    root: string;
+    app: string;
+    /** Starts the app. When asked to watch it, waits a moment and returns how it went. */
+    start: (app: string, watch: boolean) => Promise<StartResult>;
+    warnUnthemed: () => Promise<void>;
+    log: (message: string) => void;
+    now?: () => number;
+}
+
+/** Starts a build. A new build that crashes at once is replaced by the previous one. */
+export async function startApp({ root, app, start, warnUnthemed, log, now = Date.now }: StartOptions) {
+    const statePath = join(root, "state.json");
+    const { current, previous } = await readState(statePath);
+    const build = current?.directory === basename(app) ? current : undefined;
+    const result = await start(app, !!build?.untested);
+    if (result === "crashed") {
+        const fallback = previous && join(root, "builds", previous.directory);
+        if (!build || !fallback || !existsSync(fallback)) {
+            throw new Error("Discord crashed right after it started.");
+        }
+        log(`Discord ${build.version} crashed right after it started, starting ${previous.version}.`);
+        const failed = { version: build.version, mod: build.mod, at: now() };
+        await writeState(statePath, { current: previous, failed });
+        await start(fallback, false);
+        return;
+    }
+    if (!build || (!build.unthemed && !(build.untested && result === "running"))) {
+        return;
+    }
+    if (build.unthemed) {
+        await warnUnthemed();
+    }
+    const { untested, unthemed: _, ...rest } = build;
+    const settled = result === "running" ? rest : { ...rest, untested };
+    await writeState(statePath, { ...(await readState(statePath)), current: settled });
 }

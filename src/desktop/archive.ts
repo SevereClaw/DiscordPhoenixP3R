@@ -22,6 +22,7 @@ export interface DesktopPatchOptions {
     theme?: boolean;
     onProgress?: (progress: Progress) => void;
     onWarning?: (message: string) => void;
+    onUnthemed?: () => void;
 }
 
 function readTar(reader: ReadableStreamDefaultReader<Bytes>) {
@@ -101,7 +102,7 @@ export async function* desktopFiles(
     tar: Blob | ReadableStream<Bytes>,
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
-    { experiments = true, theme = true, onProgress, onWarning }: DesktopPatchOptions = {}
+    { experiments = true, theme = true, onProgress, onWarning, onUnthemed }: DesktopPatchOptions = {}
 ) {
     const executablePaths = executables[platform];
     const names = new Set<string>();
@@ -170,6 +171,7 @@ export async function* desktopFiles(
                     } catch (error) {
                         const reason = error instanceof Error ? error.message : String(error);
                         onWarning?.(`Could not apply the Persona 3 Reload theme to ${name}. ${reason}`);
+                        onUnthemed?.();
                     }
                 }
                 let position = 0;

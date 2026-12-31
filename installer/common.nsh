@@ -15,6 +15,9 @@ Icon "icon.ico"
             FindWindow $1 "DiscordP3ROffer"
         ${EndIf}
         ${If} $1 = 0
+            FindWindow $1 "DiscordP3RMenu"
+        ${EndIf}
+        ${If} $1 = 0
             ${Break}
         ${EndIf}
         SendMessage $1 ${WM_CLOSE} 0 0 /TIMEOUT=500
