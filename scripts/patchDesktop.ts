@@ -22,7 +22,15 @@ import { createProgressDisplay, trackBytes } from "./lib/progress.ts";
 import { createStallGuard } from "./lib/stallGuard.ts";
 import { describeError } from "./lib/updater.ts";
 
+/** Tells the launcher what an exit code cannot. */
+export type PatcherMessage = "download-failed" | "unthemed";
+
 const progress = createProgressDisplay();
+let downloading = false;
+
+function report(message: PatcherMessage) {
+    process.send?.(message);
+}
 
 async function extractDesktop(
     tar: Blob,
@@ -188,6 +196,7 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
             ? `Patching the existing build for ${platform} ${arch}…`
             : `Downloading the Phoenix desktop build for ${platform} ${arch}…`
     );
+    downloading = !input;
     const guard = input ? undefined : createStallGuard();
     const { body, sha256, size } = input
         ? await openLocalArchive(input, expectedSha256)
@@ -229,6 +238,8 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
             }
         }
 
+        downloading = false;
+
         const tar = await openAsBlob(tarPath);
         const options: DesktopPatchOptions = {
             experiments: !values["no-experiments"],
@@ -237,7 +248,8 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
             onWarning(message) {
                 progress.clear();
                 console.warn(message);
-            }
+            },
+            onUnthemed: () => report("unthemed")
         };
         if (zip) {
             progress.message("Patching and compressing the app…");
@@ -261,6 +273,9 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
 }
 
 main().catch(error => {
+    if (downloading) {
+        report("download-failed");
+    }
     progress.clear();
     console.error(describeError(error));
     process.exitCode = 1;

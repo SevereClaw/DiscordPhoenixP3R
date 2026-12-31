@@ -1,7 +1,8 @@
-// Usage: splash.exe BUILDS_DIRECTORY [--offer VERSION | --replace] [OPTIONS OF THE LAUNCHER]
+// Usage: splash.exe BUILDS_DIRECTORY [--offer VERSION | --replace | --unthemed] [OPTIONS OF THE LAUNCHER]
 // Plays the opening animation until a window of a program inside BUILDS_DIRECTORY appears.
 // Then stays until that program ends, and plays a transition whenever it opens another page.
 // Now and then it asks the launcher for a new version, which starts this program with --offer to show a card.
+// --unthemed only tells the user that the theme could not be applied.
 #include "icon.h"
 #include "notices.h"
 #include "offer.h"
@@ -501,6 +502,13 @@ void offerUpdate(const std::wstring &version) {
     }
 }
 
+void explainMissingTheme() {
+    MessageBoxW(nullptr,
+                offer::russian() ? L"Discord изменил формат тем, поэтому эта версия запущена без темы Persona 3 Reload. Тема вернётся с обновлением мода."
+                                 : L"Discord changed its theme format, so this version runs without the Persona 3 Reload theme. An update of the mod will bring it back.",
+                L"Discord P3R", MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+}
+
 /** Ends the players of earlier starts, which can belong to an older version. */
 void endOtherPlayers() {
     for (int attempt = 0; attempt < 30; attempt++) {
@@ -529,6 +537,9 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
         std::wstring argument = arguments[index];
         if (argument == L"--offer" && index + 1 < count) {
             version = arguments[++index];
+        } else if (argument == L"--unthemed") {
+            explainMissingTheme();
+            return 0;
         } else if (argument == L"--replace") {
             replace = true;
         } else {

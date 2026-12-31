@@ -16,7 +16,7 @@ A mod for the desktop version of Discord Phoenix with a Persona 3 Reload color t
 - **Cyan buttons.** The main buttons of the P3R theme look like the game's menu.
 - **Offers updates of the mod (Windows).** While Discord is open, a card appears when a new version of the mod is released. **Update** downloads it and restarts Discord. **Later** leaves it for the next start.
 - **Its own icon (Windows).** The shortcut and Discord's button in the taskbar show the Discord logo in the style of the game.
-- **Falls back when an update breaks.** If a new version cannot be patched, the last working one starts instead.
+- **Falls back when an update breaks.** If a new version cannot be patched or crashes at once, the last working one starts instead.
 
 ## Install on Windows
 

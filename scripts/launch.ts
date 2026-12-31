@@ -10,9 +10,12 @@ import { replacedTheme } from "../src/desktop/theme/persona3r.ts";
 import { findRelease, isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
 import { plainText } from "./lib/progress.ts";
 import { downloadSplash, playSplash } from "./lib/splash.ts";
-import { describeError, modRevision, updateApp } from "./lib/updater.ts";
+import { startProgram } from "./lib/startProgram.ts";
+import { describeError, DownloadError, modRevision, startApp, updateApp } from "./lib/updater.ts";
+import type { PatcherMessage } from "./patchDesktop.ts";
 
 const updateRequired = 10;
+const crashDelay = 10_000;
 let endSplash: (() => void) | undefined;
 const repository = resolve(import.meta.dirname, "..");
 const executables = {
@@ -74,7 +77,7 @@ async function main() {
         console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash] [--no-transitions] [--no-update-notice] [--windows-notifications]
 
 Installs or updates the patched Discord Phoenix, then starts it.
-If a new version cannot be patched, the last working version starts instead.
+If a new version cannot be patched or crashes at once, the last working version starts instead.
 --update-only prints the app directory instead of starting Discord.
 --quick exits with code ${updateRequired} instead of installing an update.
 --no-mod-update does not update the mod itself.
@@ -128,12 +131,19 @@ If a new version cannot be patched, the last working version starts instead.
         async build(destination) {
             const script = join(repository, "scripts", "patchDesktop.ts");
             const child = spawn(process.execPath, [script, "--output", destination], {
-                stdio: ["ignore", "ignore", "inherit"]
+                stdio: ["ignore", "ignore", "inherit", "ipc"]
             });
-            const [code] = await once(child, "exit");
+            const messages = new Set<PatcherMessage>();
+            child.on("message", message => messages.add(message as PatcherMessage));
+            // All messages have arrived once the channel is closed.
+            const [[code]] = await Promise.all([once(child, "exit"), once(child, "disconnect")]);
+            if (messages.has("download-failed")) {
+                throw new DownloadError("The download failed, see above.");
+            }
             if (code !== 0) {
                 throw new Error("The patcher reported an error, see above.");
             }
+            return { unthemed: messages.has("unthemed") };
         },
         log: message => console.log(plainText(message)),
         checkOnly: values.quick
@@ -148,19 +158,25 @@ If a new version cannot be patched, the last working version starts instead.
         return;
     }
 
-    const executable = executables[platform].map(path => join(app, path)).find(path => existsSync(path));
-    if (!executable) {
-        throw new Error(`No Discord executable in ${app}.`);
-    }
     endSplash ??= await splash();
-    // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
-    const discord = spawn(executable, values["no-theme-pin"] ? [] : ["--theme", replacedTheme], {
-        cwd: app,
-        detached: true,
-        stdio: "ignore"
+    await startApp({
+        root,
+        app,
+        async start(directory, watch) {
+            const executable = executables[platform].map(path => join(directory, path)).find(path => existsSync(path));
+            if (!executable) {
+                throw new Error(`No Discord executable in ${directory}.`);
+            }
+            // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
+            const theme = values["no-theme-pin"] ? [] : ["--theme", replacedTheme];
+            return startProgram(executable, theme, directory, watch ? crashDelay : 0);
+        },
+        async warnUnthemed() {
+            console.log("This version of Discord changed its theme format, so it starts without Persona 3 Reload.");
+            await playSplash(repository, join(root, "builds"), ["--unthemed"]);
+        },
+        log: message => console.log(plainText(message))
     });
-    await once(discord, "spawn");
-    discord.unref();
     if (updated) {
         // The running player still belongs to the previous version.
         await splash("--replace");

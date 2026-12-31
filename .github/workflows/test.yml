@@ -1,0 +1,36 @@
+name: Test
+
+on:
+    push:
+        branches: ["**"]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    test:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v6
+            - uses: pnpm/action-setup@v4
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 24
+                  cache: pnpm
+            - run: pnpm install --frozen-lockfile
+            - run: pnpm test
+    installer:
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: 24
+            - run: sudo apt-get update && sudo apt-get install -y nsis g++-mingw-w64-x86-64-win32
+            - run: installer/build.sh
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: DiscordPhoenixP3R-Setup
+                  path: installer/dist/DiscordPhoenixP3R-Setup.exe
+                  retention-days: 7
