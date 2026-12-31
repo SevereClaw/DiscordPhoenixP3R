@@ -87,7 +87,7 @@ inline void draw(Graphics &g, const View &view, double age) {
     scene::moon(g, 1.6);
     g.Restore(still);
     for (int index = 0; index < 16; index++) {
-        float size = 2 + (float)fmod(index * 1.7, 5), x = 560 + (float)fmod(index * 73.3, 230), y = 20 + (float)fmod(index * 131.7, height - 50);
+        float size = 2 + (float)fmod(index * 1.7, 5), x = 560 + (float)fmod(index * 73.3, 230), y = 20 + (float)fmod(index * 131.7, 225);
         Pen bubble(rgba(0xbdf3ff, .35), 1.4f);
         g.DrawEllipse(&bubble, x, y, size * 2, size * 2);
     }

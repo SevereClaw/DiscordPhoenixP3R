@@ -85,8 +85,3 @@ jobs:
                   name: preview
                   path: "*.png"
                   retention-days: 7
-            - if: always()
-              run: |
-                  foreach ($name in "menu-ru", "menu-en", "screen") {
-                      ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\$name.png")) -split '(.{4000})').Where({ $_ }) | ForEach-Object { "$($name):$_" }
-                  }
