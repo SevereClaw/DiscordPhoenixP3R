@@ -2,6 +2,7 @@
 // Plays the opening animation until a window of a program inside BUILDS_DIRECTORY appears.
 // Then stays until that program ends, and plays a transition whenever it opens another page.
 // Now and then it lets the launcher update in the background, which starts this program with --ready to offer a restart.
+// --recolor offers it for a new palette.
 // --menu shows the menu of the mod, which a click on the icon in the tray or Ctrl+Alt+P opens.
 // --unthemed only tells the user that the theme could not be applied.
 #include "icon.h"
@@ -548,7 +549,7 @@ offer::Button askForRestart() {
     return offer::Button::later;
 }
 
-/** The update is already installed, so a restart is all it needs. */
+/** The update or the palette is already there, so a restart is all it needs. */
 void offerRestart() {
     CreateMutexW(nullptr, FALSE, L"DiscordP3ROffer");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -626,14 +627,22 @@ int showMenu() {
 
     HANDLE task = nullptr;
     int job = none;
+    const Palette *shown = palette;
     auto say = [&](const wchar_t *russian, const wchar_t *english) { view.status = offer::russian() ? russian : english; };
+    auto clear = [&] {
+        view.status.clear();
+        if (palette != shown) {
+            say(L"Перезапустите Discord, чтобы перекрасить и его.", L"Restart Discord to change its colors too.");
+        }
+    };
     auto restart = [&] {
+        shown = palette;
         endDiscord();
         CloseHandle(run(L"\"" + root + L"Discord P3R.exe\"" + options));
         quitting = true;
     };
     auto choose = [&](int item, int step) {
-        view.status.clear();
+        clear();
         if (item < toggles) {
             if (options.find(items[item].option) != std::wstring::npos) {
                 say(L"Это выключено параметром в ярлыке Discord P3R.", L"An option in the Discord P3R shortcut turns this off.");
@@ -659,7 +668,7 @@ int showMenu() {
                 return;
             }
             palette = &next;
-            say(L"Перезапустите Discord, чтобы перекрасить и его.", L"Restart Discord to change its colors too.");
+            clear();
             return;
         }
         if (task) {
@@ -747,7 +756,7 @@ int showMenu() {
         if (view.selected != before) {
             view.armed = none;
             if (!task) {
-                view.status.clear();
+                clear();
             }
         }
         menuClicked = false;
@@ -784,6 +793,11 @@ int showMenu() {
     }
     if (task) {
         CloseHandle(task);
+    }
+    if (palette != shown && discordRuns()) {
+        wchar_t program[MAX_PATH];
+        GetModuleFileNameW(nullptr, program, MAX_PATH);
+        CloseHandle(run(L"\"" + std::wstring(program) + L"\" \"" + builds.substr(0, builds.size() - 1) + L"\" --recolor" + options));
     }
     return 0;
 }
@@ -822,6 +836,8 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
         std::wstring argument = arguments[index];
         if (argument == L"--ready") {
             ready = true;
+        } else if (argument == L"--recolor") {
+            ready = offer::recolors = true;
         } else if (argument == L"--unthemed") {
             explainMissingTheme();
             return 0;
@@ -870,7 +886,7 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     }
 
     if (ready) {
-        if (settings::isOn(root, L"update-notice") && options.find(L"--no-update-notice") == std::wstring::npos) {
+        if (offer::recolors || (settings::isOn(root, L"update-notice") && options.find(L"--no-update-notice") == std::wstring::npos)) {
             offerRestart();
         }
         return 0;

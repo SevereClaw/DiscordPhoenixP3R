@@ -278,6 +278,7 @@ If a new version cannot be patched or crashes at once, the last working version 
                 } catch (error) {
                     // The files are in use while Discord is already open.
                     log(`Could not change the palette. ${describeError(error)}`);
+                    await splash("--recolor");
                 }
                 // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
                 const theme = values["no-theme-pin"] || disabled.has("theme") ? [] : ["--theme", replacedTheme];
