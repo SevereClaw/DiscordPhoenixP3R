@@ -36,6 +36,8 @@ export interface UpdateOptions {
     lookup: () => Promise<string>;
     /** `from` is an installed build, which can save a download. */
     build: (destination: string, from?: string) => Promise<{ unthemed?: boolean } | void>;
+    /** Downloads the newest version again, even if it is installed or failed earlier. */
+    fresh?: boolean;
     log: (message: string) => void;
     now?: () => number;
 }
@@ -138,7 +140,7 @@ function isRunning(id: number) {
 }
 
 /** Returns the directory of the newest build that could be patched. */
-export async function updateApp({ root, mod, lookup, build, log, now = Date.now }: UpdateOptions) {
+export async function updateApp({ root, mod, lookup, build, fresh = false, log, now = Date.now }: UpdateOptions) {
     const builds = join(root, "builds");
     const statePath = join(root, "state.json");
     await mkdir(builds, { recursive: true });
@@ -159,11 +161,11 @@ export async function updateApp({ root, mod, lookup, build, log, now = Date.now 
         return installed;
     }
 
-    if (installed && current.version === version && current.mod === mod) {
+    if (installed && !fresh && current.version === version && current.mod === mod) {
         return installed;
     }
     const { failed } = state;
-    if (installed && failed?.version === version && failed.mod === mod) {
+    if (installed && !fresh && failed?.version === version && failed.mod === mod) {
         if (failed.chosen) {
             return installed;
         }
@@ -174,14 +176,15 @@ export async function updateApp({ root, mod, lookup, build, log, now = Date.now 
     }
 
     log(installed ? `Updating Discord ${current.version} to ${version}…` : `Installing Discord ${version}…`);
-    const directory = `${version}-${mod}`;
+    // The installed build of the same version may be running.
+    const directory = fresh ? `${version}-${mod}-${now().toString(36)}` : `${version}-${mod}`;
     const destination = join(builds, directory);
     let result: { unthemed?: boolean } | void;
     try {
         if (existsSync(destination)) {
             await rm(destination, { recursive: true });
         }
-        result = await build(destination, installed);
+        result = await build(destination, fresh ? undefined : installed);
     } catch (error) {
         if (!(error instanceof DownloadError)) {
             await writeState(statePath, { ...state, failed: { version, mod, at: now() } });

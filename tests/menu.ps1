@@ -50,7 +50,7 @@ Wait-Until "Enter chooses the next palette" { (Get-Content settings.ini -Raw) -m
 Press $left
 Press $left
 Wait-Until "Left goes back around" { (Get-Content settings.ini -Raw) -match "palette=p5r" }
-1..3 | ForEach-Object { Press $down }
+1..4 | ForEach-Object { Press $down }
 Press $enter
 Wait-Until "the menu writes a report" { (Test-Path report.txt) -and (Get-Content report.txt -Raw) -match '"2.0-b"' }
 Press $down
@@ -59,6 +59,21 @@ Start-Sleep 1
 if ((Find "DiscordP3RMenu") -eq 0) { throw "Failed: a restart needs a second press" }
 Press $escape
 Wait-Until "Escape closes the menu" { (Find "DiscordP3RMenu") -eq 0 }
+
+# Any program in the directory of a build counts as Discord.
+Copy-Item runtime\node.exe builds\2.0-b\DiscordDevelopment.exe
+$discord = Start-Process builds\2.0-b\DiscordDevelopment.exe '-e "setTimeout(() => {}, 60000)"' -PassThru -WindowStyle Hidden
+[Window]::PostMessageW((Find "DiscordP3RSplash"), $tray, 0, $click) | Out-Null
+Wait-Until "the menu opens again" { (Find "DiscordP3RMenu") -ne 0 }
+Start-Sleep 1
+1..5 | ForEach-Object { Press $down }
+Press $enter
+Press $escape
+Wait-Until "a new palette offers a restart" { (Find "DiscordP3ROffer") -ne 0 }
+Start-Sleep 1
+if ($discord.HasExited) { throw "Failed: Discord runs until the answer" }
+Stop-Process $discord
+Wait-Until "the offer ends with Discord" { (Find "DiscordP3ROffer") -eq 0 }
 if ($player.HasExited) { throw "Failed: the player still runs" }
 
 runtime\node.exe mod\scripts\launch.ts --directory $pwd --switch-build

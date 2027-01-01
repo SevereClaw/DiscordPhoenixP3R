@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import type { PatchedProgram } from "../../src/desktop/archive.ts";
 import { type Artwork, partAt, type Place, readArtwork } from "../../src/desktop/theme/icon.ts";
@@ -85,6 +86,20 @@ export async function readOriginal(app: string, { file, blocks, sha256 }: Progra
 
 const withoutColors = (text: string) => text.replace(/#[0-9a-f]{8}/gi, "");
 
+/** Windows frees the file of a program a moment after it ends. */
+async function openFreed(path: string) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await open(path, "r+");
+        } catch (error) {
+            if (attempt === 5) {
+                throw error;
+            }
+            await setTimeout(200);
+        }
+    }
+}
+
 /** Recolors a built app and its icons. Returns false if the app has no replaceable theme. */
 export async function applyPalette(app: string, palette: PaletteName) {
     const record = await readRecord(app);
@@ -130,7 +145,7 @@ export async function applyPalette(app: string, palette: PaletteName) {
     }
 
     if (changes.length) {
-        const writer = await open(path, "r+");
+        const writer = await openFreed(path);
         try {
             for (const { offset, wanted } of changes) {
                 await writer.write(wanted, 0, wanted.length, offset);

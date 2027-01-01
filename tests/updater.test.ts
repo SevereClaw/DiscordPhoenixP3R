@@ -19,8 +19,12 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-function run(version: string | Error, { mod = "m1", fail = false, offline = false, unthemed = false, now = 0 } = {}) {
+function run(
+    version: string | Error,
+    { mod = "m1", fail = false, offline = false, unthemed = false, fresh = false, now = 0 } = {}
+) {
     return updateApp({
+        fresh,
         root,
         mod,
         now: () => now,
@@ -128,6 +132,21 @@ test("offers the installed build for reuse", async () => {
     await run("1", { mod: "m2" });
     await run("2", { mod: "m2" });
     assert.deepEqual(sources, [undefined, "1-m1", "1-m2"]);
+});
+
+test("downloads the same version again on request, next to the installed build", async () => {
+    await run("1");
+    assert.equal(await run("1", { fresh: true, now: 36 }), "1-m1-10");
+    assert.deepEqual(sources, [undefined, undefined]);
+    assert.deepEqual((await readdir(join(root, "builds"))).sort(), ["1-m1", "1-m1-10"]);
+    assert.equal(await run("1"), "1-m1-10");
+});
+
+test("tries a version that failed again on request", async () => {
+    await run("1");
+    await run("2", { fail: true });
+    assert.equal(await run("2"), "1-m1");
+    assert.equal(await run("2", { fresh: true }), "2-m1-0");
 });
 
 test("keeps an update that finishes while the previous build starts", async () => {

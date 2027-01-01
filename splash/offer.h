@@ -23,6 +23,9 @@ inline Button buttonAt(float x, float y) {
     return x > restartLeft && x < restartLeft + buttonWidth ? Button::restart : x > laterLeft && x < laterLeft + buttonWidth ? Button::later : Button::none;
 }
 
+/** The restart is for a new palette and not for an update. */
+inline bool recolors = false;
+
 inline void draw(Graphics &g, Button hovered, double time) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
@@ -57,8 +60,12 @@ inline void draw(Graphics &g, Button hovered, double time) {
 
     SolidBrush white(scene::rgba(0xffffff)), pale(scene::rgba(palette->pale)), navy(scene::rgba(palette->night));
     Font title(L"Segoe UI", 19, FontStyleBold, UnitPixel), text(L"Segoe UI", 14, FontStyleRegular, UnitPixel), label(L"Segoe UI", 14, FontStyleBold, UnitPixel);
-    g.DrawString(russian() ? L"Обновление готово" : L"Update ready", -1, &title, PointF(114, 32), &white);
-    g.DrawString(russian() ? L"Перезапустить Discord сейчас?" : L"Restart Discord now?", -1, &text, PointF(115, 62), &pale);
+    const wchar_t *reason = recolors ? russian() ? L"Палитра выбрана" : L"New palette chosen" : russian() ? L"Обновление готово" : L"Update ready";
+    g.DrawString(reason, -1, &title, PointF(114, 32), &white);
+    const wchar_t *question = recolors ? russian() ? L"Сменить цвета и перезапустить Discord?" : L"Restart Discord to change its colors?"
+                              : russian() ? L"Перезапустить Discord сейчас?"
+                                          : L"Restart Discord now?";
+    g.DrawString(question, -1, &text, PointF(115, 62), &pale);
 
     auto button = [&](Button which, float left, const wchar_t *caption) {
         bool main = which == Button::restart, bright = which == hovered;

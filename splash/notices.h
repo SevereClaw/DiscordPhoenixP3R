@@ -16,7 +16,7 @@ const wchar_t noticeClass[] = L"DiscordP3RNotice";
 namespace notice {
 using namespace Gdiplus;
 
-const float width = 400, height = 112, buttonsHeight = 40, buttonsLeft = 96, buttonsWidth = 248, buttonGap = 14;
+const float width = 400, height = 112, buttonsHeight = 40, buttonsRight = 344, buttonsWidth = 248, widestButtons = 304, buttonGap = 14;
 const TextWriter::Style title = {16, 22, true, false, false}, body = {14, 19, false, true, false}, label = {13, 18, true, false, true};
 
 inline float cardHeight(const Toast &toast) { return height + (toast.buttons.empty() ? 0 : buttonsHeight); }
@@ -26,23 +26,29 @@ struct Buttons {
     float left[2], width[2];
 };
 
-/** Buttons are equally wide unless a long caption needs the space of a short one. */
+/** Buttons are equally wide unless a long caption needs the space of a short one. They grow to the left when both need more. */
 inline Buttons arrange(const Toast &toast, TextWriter &text) {
     Buttons buttons = {std::min<size_t>(toast.buttons.size(), 2), {}, {}};
-    const float half = buttonsWidth / 2;
     for (size_t index = 0; index < buttons.count; index++) {
         buttons.width[index] = std::max(48.f, ceilf(text.measure(toast.buttons[index].first, label)) + 20);
     }
+    const float total = std::clamp(buttons.width[0] + buttons.width[1], buttonsWidth, widestButtons), half = total / 2;
     if (buttons.count == 1) {
-        buttons.width[0] = std::clamp(buttons.width[0], half, buttonsWidth);
+        buttons.width[0] = std::clamp(buttons.width[0], half, total);
     } else if (buttons.count == 2) {
         float &first = buttons.width[0], &second = buttons.width[1];
-        first = first > half && second < half ? std::min(first, buttonsWidth - second) : second > half && first < half ? std::max(first, buttonsWidth - second) : half;
-        second = buttonsWidth - first;
+        first = first > half && second < half ? std::min(first, total - second) : second > half && first < half ? std::max(first, total - second) : half;
+        second = total - first;
     }
-    buttons.left[0] = buttonsLeft;
-    buttons.left[1] = buttonsLeft + buttons.width[0] + buttonGap;
+    buttons.left[0] = buttonsRight - total;
+    buttons.left[1] = buttons.left[0] + buttons.width[0] + buttonGap;
     return buttons;
+}
+
+/** Whether a message only says that its sender started the call that another card already shows. */
+inline bool repeats(const Toast &message, const Toast &call) {
+    return call.call && !message.call && message.lines.size() > 1 && !call.lines.empty() && message.lines[0] == call.lines[0] &&
+           message.lines[1].compare(0, call.lines[0].size(), call.lines[0]) == 0;
 }
 
 enum : int { nowhere = -3, close = -2, whole = -1 };
@@ -284,6 +290,10 @@ class Notices {
     }
 
     void add(const Toast &toast) {
+        if (std::any_of(cards.begin(), cards.end(), [&](const Card &card) { return notice::repeats(toast, card.toast); })) {
+            return;
+        }
+        cards.erase(std::remove_if(cards.begin(), cards.end(), [&](const Card &card) { return notice::repeats(card.toast, toast); }), cards.end());
         if (cards.size() == 3) {
             cards.erase(cards.begin());
         }

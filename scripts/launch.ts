@@ -33,7 +33,7 @@ const updateBusy = 11;
 const crashDelay = 10_000;
 let endSplash: (() => void) | undefined;
 let logFile: string | undefined;
-let unreachable = false;
+let incomplete = false;
 const repository = resolve(import.meta.dirname, "..");
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
@@ -78,7 +78,7 @@ async function updateMod() {
             env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
         });
     } catch (error) {
-        unreachable = true;
+        incomplete = true;
         log(`Could not update the mod itself, continuing with the installed copy. ${describeError(error)}`);
     }
 }
@@ -97,6 +97,7 @@ async function main() {
             "no-update-notice": { type: "boolean", default: false },
             "windows-notifications": { type: "boolean", default: false },
             background: { type: "boolean", default: false },
+            download: { type: "boolean", default: false },
             "switch-build": { type: "boolean", default: false },
             report: { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
@@ -117,6 +118,7 @@ If a new version cannot be patched or crashes at once, the last working version 
 --no-update-notice does not offer a restart when an update is ready.
 --windows-notifications keeps the notifications of Windows instead of the cards of the mod.
 --background only updates, and offers a restart. Exits with code ${updateReady} if an update is ready and ${updateBusy} if another one is running.
+--download together with --background or --update-only downloads Discord again, even if it is up to date.
 --switch-build goes back to the other installed version of Discord, and forth again.
 --report writes a report for a bug report to report.txt in the app directory.`);
         return;
@@ -172,7 +174,7 @@ If a new version cannot be patched or crashes at once, the last working version 
             async lookup() {
                 const signal = AbortSignal.timeout(10_000);
                 const { filename } = await getDesktopPackage(platform, arch, signal).catch(error => {
-                    unreachable = true;
+                    incomplete = true;
                     throw error;
                 });
                 return filename.slice("discord-phoenix-".length, -`-${platform}-${arch}.zip`.length);
@@ -196,6 +198,7 @@ If a new version cannot be patched or crashes at once, the last working version 
                 });
                 // All messages have arrived once the channel is closed.
                 const [[code]] = await Promise.all([once(child, "exit"), once(child, "disconnect")]);
+                incomplete ||= code !== 0;
                 if (result.downloadFailed) {
                     throw new DownloadError("The download failed, see above.");
                 }
@@ -204,6 +207,7 @@ If a new version cannot be patched or crashes at once, the last working version 
                 }
                 return { unthemed: result.unthemed };
             },
+            fresh: values.download,
             log
         });
     };
@@ -226,7 +230,7 @@ If a new version cannot be patched or crashes at once, the last working version 
             if (ready) {
                 await splash("--ready");
             }
-            process.exitCode = ready ? updateReady : unreachable ? 1 : 0;
+            process.exitCode = ready ? updateReady : incomplete ? 1 : 0;
         } finally {
             await unlock();
         }
@@ -274,6 +278,7 @@ If a new version cannot be patched or crashes at once, the last working version 
                 } catch (error) {
                     // The files are in use while Discord is already open.
                     log(`Could not change the palette. ${describeError(error)}`);
+                    await splash("--recolor");
                 }
                 // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
                 const theme = values["no-theme-pin"] || disabled.has("theme") ? [] : ["--theme", replacedTheme];
