@@ -4,7 +4,7 @@ import type { Progress } from "../shared/progress.ts";
 import { compressFile, type Entry, pack, storeFile } from "../shared/zip.ts";
 import type { architectures, platforms } from "./download.ts";
 import { patchExperimentSettings } from "./experiments/settings.ts";
-import { patchTheme } from "./theme/patch.ts";
+import { patchTheme, type ThemeColors } from "./theme/patch.ts";
 
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
@@ -22,6 +22,7 @@ export interface DesktopPatchOptions {
     theme?: boolean;
     onProgress?: (progress: Progress) => void;
     onWarning?: (message: string) => void;
+    onThemed?: (file: string, theme: ThemeColors) => void;
     onUnthemed?: () => void;
 }
 
@@ -102,7 +103,7 @@ export async function* desktopFiles(
     tar: Blob | ReadableStream<Bytes>,
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
-    { experiments = true, theme = true, onProgress, onWarning, onUnthemed }: DesktopPatchOptions = {}
+    { experiments = true, theme = true, onProgress, onWarning, onThemed, onUnthemed }: DesktopPatchOptions = {}
 ) {
     const executablePaths = executables[platform];
     const names = new Set<string>();
@@ -167,7 +168,7 @@ export async function* desktopFiles(
                 if (theme) {
                     onProgress?.({ status: "Applying the Persona 3 Reload theme…", completed: start, total });
                     try {
-                        patchTheme(bytes);
+                        onThemed?.(name, patchTheme(bytes));
                     } catch (error) {
                         const reason = error instanceof Error ? error.message : String(error);
                         onWarning?.(`Could not apply the Persona 3 Reload theme to ${name}. ${reason}`);

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 
 import { writeLog } from "../scripts/lib/log.ts";
 import { writeReport } from "../scripts/lib/report.ts";
-import { readDisabled } from "../scripts/lib/settings.ts";
+import { readDisabled, readPalette } from "../scripts/lib/settings.ts";
 
 let root: string;
 beforeEach(async () => {
@@ -18,6 +18,14 @@ test("reads the settings that the menu writes", async () => {
     assert.deepEqual(await readDisabled(root), new Set());
     await writeFile(join(root, "settings.ini"), "[mod]\r\nsplash=1\r\ntheme=0\r\nupdate-notice=0\r\n");
     assert.deepEqual(await readDisabled(root), new Set(["theme", "update-notice"]));
+});
+
+test("reads the palette and ignores an unknown one", async () => {
+    assert.equal(await readPalette(root), "p3r");
+    await writeFile(join(root, "settings.ini"), "[mod]\r\ntheme=1\r\npalette=p5r\r\n");
+    assert.equal(await readPalette(root), "p5r");
+    await writeFile(join(root, "settings.ini"), "[mod]\r\npalette=p6\r\n");
+    assert.equal(await readPalette(root), "p3r");
 });
 
 test("keeps the log small and its newest lines whole", async () => {

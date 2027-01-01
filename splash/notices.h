@@ -78,11 +78,11 @@ inline void draw(Graphics &g, const Toast &toast, const Buttons &buttons, Image 
         g.FillPolygon(&brush, points, 4);
     };
 
-    SolidBrush cyan(rgba(0x45d9ff));
+    SolidBrush cyan(rgba(palette->accent));
     PointF shade[] = {{lean, 16}, {width - 1, 16}, {width - 1 - lean, bottom + 8}, {0, bottom + 8}};
-    SolidBrush blue(rgba(0x1a5cff, .92));
+    SolidBrush blue(rgba(palette->main, .92));
     g.FillPolygon(&blue, shade, 4);
-    LinearGradientBrush sky(PointF(0, 0), PointF(width, bottom), rgba(0x030d33), rgba(hovered == nowhere ? 0x0b36b4 : 0x1450e6));
+    LinearGradientBrush sky(PointF(0, 0), PointF(width, bottom), rgba(palette->night), rgba(hovered == nowhere ? palette->dusk : palette->sky));
     slab(width - 8 - lean, sky);
     slab(20, cyan);
 
@@ -93,7 +93,7 @@ inline void draw(Graphics &g, const Toast &toast, const Buttons &buttons, Image 
     g.SetClip(&shape);
     float head = (float)(age * 520) - 80;
     const PointF light[] = {{head + 50, 0}, {head + 130, 0}, {head + 90, bottom + 10}, {head + 10, bottom + 10}};
-    SolidBrush glow(rgba(0x7eeaff, .28));
+    SolidBrush glow(rgba(palette->light, .28));
     g.FillPolygon(&glow, light, 4);
     double flash = 1 - scene::span(age, .12, .45);
     if (flash > 0) {
@@ -114,17 +114,17 @@ inline void draw(Graphics &g, const Toast &toast, const Buttons &buttons, Image 
         g.DrawImage(picture, face);
         g.Restore(state);
     } else {
-        LinearGradientBrush moon(PointF(face.X, face.Y), PointF(face.X + face.Width, face.Y + face.Height), rgba(0xffffff), rgba(0x9fdcff));
+        LinearGradientBrush moon(PointF(face.X, face.Y), PointF(face.X + face.Width, face.Y + face.Height), rgba(0xffffff), rgba(palette->moon));
         g.FillEllipse(&moon, face);
-        Pen hand(rgba(0x06185e), 3);
+        Pen hand(rgba(palette->hand), 3);
         g.DrawLine(&hand, face.X + 26, 53.f, face.X + 26, 36.f);
         g.DrawLine(&hand, face.X + 26, 52.f, face.X + 35, 58.f);
     }
-    Pen ring(rgba(0x45d9ff), 3);
+    Pen ring(rgba(palette->accent), 3);
     g.DrawEllipse(&ring, face);
 
     if (hovered != nowhere) {
-        Pen cross(rgba(hovered == close ? 0xffffff : 0x7eeaff), 2);
+        Pen cross(rgba(hovered == close ? 0xffffff : palette->light), 2);
         g.DrawLine(&cross, width - 33, 18.f, width - 23, 28.f);
         g.DrawLine(&cross, width - 23, 18.f, width - 33, 28.f);
     }
@@ -132,10 +132,10 @@ inline void draw(Graphics &g, const Toast &toast, const Buttons &buttons, Image 
         float left = buttons.left[index], right = left + buttons.width[index], top = height - 10, base = top + 28;
         const PointF button[] = {{left, top}, {right, top}, {right - 6, base}, {left - 6, base}};
         bool bright = hovered == (int)index;
-        SolidBrush fill(index ? rgba(0x45d9ff, bright ? .35 : .1) : rgba(bright ? 0x7eeaff : 0xffffff));
+        SolidBrush fill(index ? rgba(palette->accent, bright ? .35 : .1) : rgba(bright ? palette->light : 0xffffff));
         g.FillPolygon(&fill, button, 4);
         if (index) {
-            Pen border(rgba(0x7eeaff), 1.5f);
+            Pen border(rgba(palette->light), 1.5f);
             g.DrawPolygon(&border, button, 4);
         }
     }
@@ -148,9 +148,9 @@ inline void write(TextWriter &text, const Toast &toast, const Buttons &buttons) 
         message += (index > 1 ? L"\n" : L"") + toast.lines[index];
     }
     text.write(toast.lines.empty() ? L"Discord" : toast.lines[0], title, left, 19, width - 46 - left, 22, 0xffffff);
-    text.write(message, body, left, 43, width - 34 - left, 38, 0xcdeeff);
+    text.write(message, body, left, 43, width - 34 - left, 38, palette->text);
     for (size_t index = 0; index < buttons.count; index++) {
-        text.write(toast.buttons[index].first, label, buttons.left[index] - 1, height - 10, buttons.width[index] - 4, 28, index ? 0xffffff : 0x030d33);
+        text.write(toast.buttons[index].first, label, buttons.left[index] - 1, height - 10, buttons.width[index] - 4, 28, index ? 0xffffff : palette->night);
     }
 }
 } // namespace notice

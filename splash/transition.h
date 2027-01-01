@@ -4,6 +4,8 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dwmapi.h>
+#include <string>
+#include "palette.h"
 
 /** Owns a COM object. */
 template <class T> class Com {
@@ -28,7 +30,7 @@ template <class T> class Com {
     T *object = nullptr;
 };
 
-// The old page stays in front of the bands. Behind them the window is transparent and shows the new page live.
+// The colors of the palette come before this code. The old page stays in front of the bands. Behind them the window is transparent and shows the new page live.
 const char transitionShader[] = R"(
 Texture2D oldPage : register(t0);
 cbuffer Frame : register(b0) { float2 size; float scale; float progress; float time; float3 unused; };
@@ -48,10 +50,10 @@ void cover(inout float4 below, float3 color, float alpha) { below = float4(color
 float3 shimmer(float across, float down, float2 position) {
     float wave = across * 1.5 + down * 0.9 - time * 1.5 + 0.10 * sin(down * 11.0 + time * 7.0) + 0.06 * sin(across * 17.0 - time * 9.0);
     float turn = wave * 6.2832;
-    float3 color = lerp(float3(0.03, 0.14, 0.62), float3(0.10, 0.40, 1.00), 0.5 + 0.5 * sin(turn));
-    color = lerp(color, float3(0.27, 0.88, 1.00), 0.85 * pow(0.5 + 0.5 * sin(turn + 1.9), 2.0));
-    color = lerp(color, float3(0.45, 0.32, 1.00), 0.45 * pow(0.5 + 0.5 * sin(turn * 0.5 + 0.6), 4.0));
-    color = lerp(color, float3(0.90, 0.60, 1.00), 0.35 * pow(0.5 + 0.5 * sin(turn * 0.5 + 3.4), 8.0));
+    float3 color = lerp(shimmerDeep, shimmerMain, 0.5 + 0.5 * sin(turn));
+    color = lerp(color, shimmerLight, 0.85 * pow(0.5 + 0.5 * sin(turn + 1.9), 2.0));
+    color = lerp(color, shimmerTint, 0.45 * pow(0.5 + 0.5 * sin(turn * 0.5 + 0.6), 4.0));
+    color = lerp(color, shimmerGlow, 0.35 * pow(0.5 + 0.5 * sin(turn * 0.5 + 3.4), 8.0));
     color += 0.55 * pow(0.5 + 0.5 * sin(turn + 2.6), 22.0);
 
     // Bubbles drift up and diamonds glitter.
@@ -59,7 +61,7 @@ float3 shimmer(float across, float down, float2 position) {
     float2 cell = floor(place);
     float2 center = 0.3 + 0.4 * float2(random(cell), random(cell + 7.0));
     float ring = abs(length(place - cell - center) - (0.06 + 0.14 * random(cell + 3.0))) * 92.0;
-    color += float3(0.55, 0.80, 0.90) * saturate(1.9 - ring) * step(0.45, random(cell + 11.0));
+    color += bubbleColor * saturate(1.9 - ring) * step(0.45, random(cell + 11.0));
     place = position / (34.0 * scale);
     cell = floor(place);
     float2 diamond = abs(place - cell - 0.5);
@@ -82,17 +84,30 @@ float4 pixel(float4 position : SV_Position) : SV_Target {
     if (inside > 0.0) {
         cover(color, shimmer(across, down, position.xy), inside * lerp(1.0, 0.86, across * across));
     }
-    float3 cyan = lerp(float3(0.27, 0.85, 1.00), float3(0.72, 0.62, 1.00), 0.5 + 0.5 * sin(down * 9.0 - time * 12.0));
-    cover(color, float3(0.49, 0.92, 1.00), 0.9 * band(units, -34.0, -28.0));
+    float3 stripe = lerp(accent, edgeColor, 0.5 + 0.5 * sin(down * 9.0 - time * 12.0));
+    cover(color, light, 0.9 * band(units, -34.0, -28.0));
     cover(color, float3(1.0, 1.0, 1.0), band(units, 0.0, 12.0));
-    cover(color, cyan, band(units, 12.0, 38.0));
+    cover(color, stripe, band(units, 12.0, 38.0));
     float tail = units - end / scale;
     cover(color, float3(1.0, 1.0, 1.0), 0.95 * band(tail, 0.0, 8.0));
-    cover(color, float3(0.10, 0.36, 1.00), 0.8 * band(tail, 32.0, 78.0));
-    cover(color, cyan, 0.9 * band(tail, 104.0, 114.0));
+    cover(color, mainColor, 0.8 * band(tail, 32.0, 78.0));
+    cover(color, stripe, 0.9 * band(tail, 104.0, 114.0));
     return color;
 }
 )";
+
+inline std::string shaderWithPalette() {
+    const std::pair<const char *, int> colors[] = {
+        {"shimmerDeep", palette->shimmerDeep}, {"shimmerMain", palette->shimmerMain}, {"shimmerLight", palette->shimmerLight}, {"shimmerTint", palette->shimmerTint},
+        {"shimmerGlow", palette->shimmerGlow}, {"bubbleColor", palette->bubble},      {"edgeColor", palette->edge},            {"accent", palette->accent},
+        {"light", palette->light},             {"mainColor", palette->main}};
+    std::string code;
+    for (auto &[name, color] : colors) {
+        code += std::string("static const float3 ") + name + " = float3(" + std::to_string(color >> 16) + ", " + std::to_string(color >> 8 & 255) + ", " +
+                std::to_string(color & 255) + ") / 255.0;\n";
+    }
+    return code + transitionShader;
+}
 
 class Transition {
   public:
@@ -205,8 +220,9 @@ class Transition {
         description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
         Com<ID3DBlob> vertexCode, pixelCode;
         D3D11_BUFFER_DESC buffer = {32, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
-        auto compile = [](const char *entry, const char *profile, Com<ID3DBlob> &code) {
-            return D3DCompile(transitionShader, sizeof(transitionShader) - 1, nullptr, nullptr, nullptr, entry, profile, 0, 0, code.put(), nullptr);
+        const std::string shader = shaderWithPalette();
+        auto compile = [&](const char *entry, const char *profile, Com<ID3DBlob> &code) {
+            return D3DCompile(shader.data(), shader.size(), nullptr, nullptr, nullptr, entry, profile, 0, 0, code.put(), nullptr);
         };
         if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                                                  D3D11_SDK_VERSION, &description, chain.put(), device.put(), nullptr, context.put())) ||

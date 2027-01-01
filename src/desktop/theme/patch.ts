@@ -1,11 +1,26 @@
 import { type Bytes, byteSequenceOffsets, text, utf8 } from "../../shared/binary.ts";
-import { persona3r, replacedTheme } from "./persona3r.ts";
+import { createRecolor, type PaletteName, replacedTheme } from "./palettes.ts";
 
 const maxThemeSize = 256 * 1024;
 
-/** Recolors one theme of the theme JSON embedded in the executable. Every color keeps its length. */
-export function patchTheme(bytes: Bytes) {
-    const candidates: { offset: number; colors: string }[] = [];
+/** The original colors of the theme and their place in the executable, which allow another palette later. */
+export interface ThemeColors {
+    offset: number;
+    colors: string;
+}
+
+/** Every color keeps its length. */
+export function recolor(colors: string, palette: PaletteName) {
+    const convert = createRecolor(palette);
+    return colors.replace(
+        /"([\w-]+)":(\s*)"(#[0-9a-f]{8})"/gi,
+        (_, name: string, space: string, color: string) => `"${name}":${space}"${convert(name, color)}"`
+    );
+}
+
+/** Recolors one theme of the theme JSON embedded in the executable. */
+export function patchTheme(bytes: Bytes, palette: PaletteName = "p3r"): ThemeColors {
+    const candidates: ThemeColors[] = [];
     for (const id of byteSequenceOffsets(bytes, utf8.encode(`"${replacedTheme}"`))) {
         const before = text.decode(bytes.subarray(Math.max(0, id - 16), id));
         if (!/"id":\s*$/.test(before)) {
@@ -23,15 +38,11 @@ export function patchTheme(bytes: Bytes) {
         throw new Error(`Could not uniquely identify the ${replacedTheme} theme.`);
     }
 
-    const [{ offset, colors }] = candidates;
-    let count = 0;
-    const patched = colors.replace(/"([\w-]+)":(\s*)"(#[0-9a-f]{8})"/gi, (_, name: string, space: string, color) => {
-        count++;
-        return `"${name}":${space}"${persona3r(name, color)}"`;
-    });
-    if (!count || patched.length !== colors.length) {
+    const [theme] = candidates;
+    const patched = recolor(theme.colors, palette);
+    if (patched === theme.colors || patched.length !== theme.colors.length) {
         throw new Error("Unexpected color format in the theme.");
     }
-    bytes.set(utf8.encode(patched), offset);
-    return count;
+    bytes.set(utf8.encode(patched), theme.offset);
+    return theme;
 }

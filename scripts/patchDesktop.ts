@@ -18,6 +18,7 @@ import {
 } from "../src/desktop/download.ts";
 import { writeArchive } from "./lib/archiveOutput.ts";
 import { checkOutput } from "./lib/output.ts";
+import { saveTheme } from "./lib/palette.ts";
 import { createProgressDisplay, trackBytes } from "./lib/progress.ts";
 import { createStallGuard } from "./lib/stallGuard.ts";
 import { describeError } from "./lib/updater.ts";
@@ -44,7 +45,9 @@ async function extractDesktop(
     options: DesktopPatchOptions
 ) {
     const total = tar.size;
-    for await (const { name, file, permissions, start } of desktopFiles(tar, platform, arch, options)) {
+    let themed: Parameters<NonNullable<DesktopPatchOptions["onThemed"]>> | undefined;
+    const files = desktopFiles(tar, platform, arch, { ...options, onThemed: (...theme) => (themed = theme) });
+    for await (const { name, file, permissions, start } of files) {
         const parts = name.split("/");
         if (process.platform === "win32" && parts.some(part => /[ .]$/.test(part))) {
             throw new Error(`Invalid Windows file path: ${name}`);
@@ -58,6 +61,9 @@ async function extractDesktop(
         );
         await pipeline(stream, createWriteStream(destination));
         await chmod(destination, permissions).catch(() => {});
+    }
+    if (themed) {
+        await saveTheme(directory, ...themed);
     }
 }
 

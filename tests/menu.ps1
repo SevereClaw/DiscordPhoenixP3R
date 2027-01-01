@@ -23,7 +23,7 @@ function Press($key) {
     Start-Sleep -Milliseconds 200
 }
 function Close-Window($type) { [Window]::PostMessageW((Find $type), 0x10, 0, 0) | Out-Null }
-$enter = 0x0d; $down = 0x28; $escape = 0x1b; $click = 0x202; $tray = 0x8001
+$enter = 0x0d; $down = 0x28; $left = 0x25; $escape = 0x1b; $click = 0x202; $tray = 0x8001
 
 New-Item builds\1.0-a, builds\2.0-b -ItemType Directory -Force | Out-Null
 '{ "current": { "version": "2.0", "mod": "b", "directory": "2.0-b" }, "previous": { "version": "1.0", "mod": "a", "directory": "1.0-a" } }' |
@@ -44,7 +44,13 @@ Press $enter
 Wait-Until "Enter turns the transitions off" { (Test-Path settings.ini) -and (Get-Content settings.ini -Raw) -match "transitions=0" }
 Press $enter
 Wait-Until "Enter turns them on again" { (Get-Content settings.ini -Raw) -match "transitions=1" }
-1..6 | ForEach-Object { Press $down }
+1..4 | ForEach-Object { Press $down }
+Press $enter
+Wait-Until "Enter chooses the next palette" { (Get-Content settings.ini -Raw) -match "palette=p4g" }
+Press $left
+Press $left
+Wait-Until "Left goes back around" { (Get-Content settings.ini -Raw) -match "palette=p5r" }
+1..3 | ForEach-Object { Press $down }
 Press $enter
 Wait-Until "the menu writes a report" { (Test-Path report.txt) -and (Get-Content report.txt -Raw) -match '"2.0-b"' }
 Press $down

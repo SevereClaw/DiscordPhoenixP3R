@@ -667,7 +667,7 @@ int showMenu() {
         CloseHandle(run(L"\"" + root + L"Discord P3R.exe\"" + options));
         quitting = true;
     };
-    auto choose = [&](int item) {
+    auto choose = [&](int item, int step) {
         view.status.clear();
         if (item < toggles) {
             if (options.find(items[item].option) != std::wstring::npos) {
@@ -681,6 +681,20 @@ int showMenu() {
                 PostMessageW(player, settings::changed, 0, 0);
             }
             refresh();
+            return;
+        }
+        if (item == paletteRow) {
+            if (options.find(L" --palette ") != std::wstring::npos) {
+                say(L"Палитру задаёт параметр в ярлыке Discord P3R.", L"An option in the Discord P3R shortcut sets the palette.");
+                return;
+            }
+            const Palette &next = palettes[(palette - palettes + step + paletteCount) % paletteCount];
+            if (!WritePrivateProfileStringW(L"mod", L"palette", next.setting, (root + L"settings.ini").c_str())) {
+                say(L"Не удалось сохранить настройку.", L"The setting could not be saved.");
+                return;
+            }
+            palette = &next;
+            say(L"Перезапустите Discord, чтобы перекрасить и его.", L"Restart Discord to change its colors too.");
             return;
         }
         if (task) {
@@ -752,6 +766,8 @@ int showMenu() {
             view.selected = (view.selected + (menuKey == VK_DOWN ? 1 : count - 1)) % count;
         }
         chosen |= menuKey == VK_RETURN || menuKey == VK_SPACE;
+        bool back = menuKey == VK_LEFT;
+        chosen |= view.selected == paletteRow && (back || menuKey == VK_RIGHT);
         stale |= view.selected != before || chosen || view.closeHovered != (pointed == closeButton);
         view.closeHovered = pointed == closeButton;
         if (view.selected != before) {
@@ -763,7 +779,7 @@ int showMenu() {
         menuClicked = false;
         menuKey = 0;
         if (chosen) {
-            choose(view.selected);
+            choose(view.selected, back ? -1 : 1);
         }
 
         double time = now(), passed = time - last;
@@ -800,8 +816,8 @@ int showMenu() {
 
 void explainMissingTheme() {
     MessageBoxW(nullptr,
-                offer::russian() ? L"Discord изменил формат тем, поэтому эта версия запущена без темы Persona 3 Reload. Тема вернётся с обновлением мода."
-                                 : L"Discord changed its theme format, so this version runs without the Persona 3 Reload theme. An update of the mod will bring it back.",
+                offer::russian() ? L"Discord изменил формат тем, поэтому эта версия запущена без темы мода. Тема вернётся с обновлением мода."
+                                 : L"Discord changed its theme format, so this version runs without the theme of the mod. An update of the mod will bring it back.",
                 L"Discord P3R", MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
 }
 
@@ -848,6 +864,8 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
             cards &= argument != L"--windows-notifications";
         }
     }
+
+    choosePalette(settings::paletteName(root, options));
 
     // Respect "Animation effects" in Windows settings.
     BOOL animations = TRUE;
