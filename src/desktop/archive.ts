@@ -7,7 +7,9 @@ import { patchExperimentSettings } from "./experiments/settings.ts";
 import { findIcon, findTray, partAt, type Place, readArtwork } from "./theme/icon.ts";
 import { patchTheme, type ThemeColors } from "./theme/patch.ts";
 
-const executables = {
+export const manifestName = "delta_manifest.json";
+
+export const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
     osx: ["Discord Development.app/Contents/MacOS/Discord Development", "Discord Phoenix.app/Contents/MacOS/Discord"],
     win: ["DiscordDevelopment.exe", "Discord.exe"]
@@ -20,7 +22,6 @@ const hostAbi = {
 
 export interface PatchedProgram {
     file: string;
-    original: Bytes;
     bytes: Bytes;
     theme?: ThemeColors;
     pictures: Place[];
@@ -31,12 +32,12 @@ export interface DesktopPatchOptions {
     theme?: boolean;
     onProgress?: (progress: Progress) => void;
     onWarning?: (message: string) => void;
-    /** Gets the program before the patches, and where the theme and the icons are. */
+    /** Gets the patched program, and where the theme and the icons are. */
     onPatched?: (patched: PatchedProgram) => void;
     onUnthemed?: () => void;
 }
 
-function readTar(reader: ReadableStreamDefaultReader<Bytes>) {
+export function readTar(reader: ReadableStreamDefaultReader<Bytes>) {
     let remaining: Bytes | undefined;
 
     async function readChunk(size: number) {
@@ -109,6 +110,57 @@ function octalField(bytes: Uint8Array) {
     return parseInt(field, 8);
 }
 
+/** Yields the files of a desktop tar archive. The caller has to read or skip exactly `size` bytes of each from `input`. */
+export async function* tarEntries(input: ReturnType<typeof readTar>) {
+    const names = new Set<string>();
+    let longName: string | undefined;
+    let offset = 0;
+    while (true) {
+        const header = await input.readBytes(512);
+        if (header.every(byte => byte === 0)) {
+            return;
+        }
+        const checksum = octalField(header.subarray(148, 156));
+        header.fill(32, 148, 156);
+        if (header.reduce((sum, byte) => sum + byte, 0) !== checksum) {
+            throw new Error("Invalid desktop tar header checksum.");
+        }
+
+        const size = octalField(header.subarray(124, 136));
+        const padding = (512 - (size % 512)) % 512;
+        const start = offset + 512;
+        offset = start + size + padding;
+        const type = header[156];
+        if (type === 0x4c) {
+            // Discord uses GNU long-name records for paths inside the macOS bundle.
+            longName = stringField(await input.readBytes(size));
+            await input.skip(padding);
+            continue;
+        }
+        const path = longName ?? stringField(header.subarray(0, 100));
+        longName = undefined;
+        if (path === manifestName) {
+            yield { name: path, size, start, permissions: 0 };
+            await input.skip(padding);
+            continue;
+        }
+        if ((type !== 0 && type !== 0x30) || !path.startsWith("files/")) {
+            throw new Error(`Unexpected desktop tar entry: ${path}`);
+        }
+        const name = path.slice("files/".length);
+        if (!isSafePath(name) || names.has(name)) {
+            throw new Error(`Invalid or duplicate desktop file: ${name}`);
+        }
+        names.add(name);
+        yield { name, size, start, permissions: octalField(header.subarray(100, 108)) & 0o777 };
+        await input.skip(padding);
+    }
+}
+
+export function isSafePath(name: string) {
+    return !/[\\:\0]/.test(name) && !name.split("/").some(part => !part || part === "." || part === "..");
+}
+
 /** Patches the main program of the app in place. */
 export async function patchProgram(
     bytes: Bytes,
@@ -127,7 +179,7 @@ export async function patchProgram(
             return false;
         }
     };
-    const patched: PatchedProgram = { file, bytes, original: onPatched ? bytes.slice() : bytes, pictures: [] };
+    const patched: PatchedProgram = { file, bytes, pictures: [] };
 
     report(`Patching ${file}`);
     patchPhoenixHost(bytes, hostAbi[arch]);
@@ -169,44 +221,11 @@ export async function* desktopFiles(
     const total = tar instanceof Blob ? tar.size : 0;
     const reader = (tar instanceof Blob ? tar.stream() : tar).getReader();
     const input = readTar(reader);
-    let longName: string | undefined;
-    let offset = 0;
     try {
-        while (true) {
-            const header = await input.readBytes(512);
-            if (header.every(byte => byte === 0)) {
-                break;
-            }
-            const checksum = octalField(header.subarray(148, 156));
-            header.fill(32, 148, 156);
-            if (header.reduce((sum, byte) => sum + byte, 0) !== checksum) {
-                throw new Error("Invalid desktop tar header checksum.");
-            }
-
-            const size = octalField(header.subarray(124, 136));
-            const padding = (512 - (size % 512)) % 512;
-            const start = offset + 512;
-            offset = start + size + padding;
-            const type = header[156];
-            if (type === 0x4c) {
-                // Discord uses GNU long-name records for paths inside the macOS bundle.
-                longName = stringField(await input.readBytes(size));
-                await input.skip(padding);
+        for await (const { name, size, start, permissions } of tarEntries(input)) {
+            if (name === manifestName) {
+                await input.skip(size);
                 continue;
-            }
-            const path = longName ?? stringField(header.subarray(0, 100));
-            longName = undefined;
-            if (path === "delta_manifest.json") {
-                await input.skip(size + padding);
-                continue;
-            }
-            if ((type !== 0 && type !== 0x30) || !path.startsWith("files/")) {
-                throw new Error(`Unexpected desktop tar entry: ${path}`);
-            }
-            const name = path.slice("files/".length);
-            const parts = name.split("/");
-            if (parts.some(part => !part || part === "." || part === "..") || /[\\:\0]/.test(name) || names.has(name)) {
-                throw new Error(`Invalid or duplicate desktop file: ${name}`);
             }
             names.add(name);
 
@@ -233,9 +252,7 @@ export async function* desktopFiles(
             } else {
                 file = input.stream(size);
             }
-            const permissions = octalField(header.subarray(100, 108)) & 0o777;
             yield { name, file, permissions, start };
-            await input.skip(padding);
         }
         if (!executablePaths.some(path => names.has(path))) {
             throw new Error(`The archive is missing ${executablePaths.join(" or ")}.`);

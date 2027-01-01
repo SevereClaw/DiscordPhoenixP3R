@@ -12,7 +12,7 @@ A mod for the desktop version of Discord Phoenix with color themes in the style 
 - **Three palettes.** Blue P3R, golden P4G and red P5R. They color Discord, the animations, the cards and the menu. Choose one in the menu or with `--palette`, then restart Discord. Nothing is downloaded again.
 - **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
 - **Transitions between pages (Windows).** A shimmering slanted band sweeps over the window when you open another channel, server or tab, and the new page appears behind it.
-- **Updates in the background.** Discord starts at once. Meanwhile the mod looks for new versions of Discord and of itself, downloads them and gets them ready for the next start. An update of the mod alone does not download Discord again.
+- **Updates in the background.** Discord starts at once. Meanwhile the mod looks for new versions of Discord and of itself, downloads them and gets them ready for the next start. From one version of Discord to the next it downloads only the changes, about 30–55 MB instead of 250–370 MB. An update of the mod alone does not download Discord again.
 - **Notifications in the style of the game (Windows).** Messages and calls appear as slanted cards. A click opens the chat, as usual. They replace the pop-ups of Windows and stay in its notification center.
 - **A menu for the mod (Windows).** Switch the animations, cards, theme and palette, go back to the previous build of Discord, or write a bug report. Open it with the icon in the tray or with Ctrl+Alt+P in Discord.
 - **Bright buttons.** The main buttons of the theme look like the menus of the games.
@@ -73,4 +73,4 @@ Raise `version` in `package.json`, then open **Actions → Release** on GitHub a
 
 ## Disclaimer
 
-This is an unofficial fan project, not affiliated with Discord, ATLUS or SEGA. It contains no files from Discord or the game: the app is downloaded from Discord's server to your computer and patched there. Modified clients are against Discord's Terms of Service, so use it at your own risk. The Discord logo belongs to Discord Inc. Please do not report bugs of the modified app to Discord.
+This is an unofficial fan project, not affiliated with Discord, ATLUS or SEGA. It contains no files from Discord or the game: the app is downloaded from Discord's server to your computer and patched there. Modified clients are against Discord's Terms of Service, so use it at your own risk. Please do not report bugs of the modified app to Discord.

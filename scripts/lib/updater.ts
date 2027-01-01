@@ -34,7 +34,7 @@ export interface UpdateOptions {
     root: string;
     mod: string;
     lookup: () => Promise<string>;
-    /** `from` is an installed build of the same version. */
+    /** `from` is an installed build, which can save a download. */
     build: (destination: string, from?: string) => Promise<{ unthemed?: boolean } | void>;
     log: (message: string) => void;
     now?: () => number;
@@ -181,7 +181,7 @@ export async function updateApp({ root, mod, lookup, build, log, now = Date.now 
         if (existsSync(destination)) {
             await rm(destination, { recursive: true });
         }
-        result = await build(destination, current?.version === version ? installed : undefined);
+        result = await build(destination, installed);
     } catch (error) {
         if (!(error instanceof DownloadError)) {
             await writeState(statePath, { ...state, failed: { version, mod, at: now() } });

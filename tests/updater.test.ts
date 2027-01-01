@@ -123,11 +123,11 @@ test("finds the installed build without looking for an update", async () => {
     assert.equal(await installedApp(root), join(root, "builds", "1-m1"));
 });
 
-test("offers the installed build for reuse only when Discord stays the same", async () => {
+test("offers the installed build for reuse", async () => {
     await run("1");
     await run("1", { mod: "m2" });
     await run("2", { mod: "m2" });
-    assert.deepEqual(sources, [undefined, "1-m1", undefined]);
+    assert.deepEqual(sources, [undefined, "1-m1", "1-m2"]);
 });
 
 test("keeps an update that finishes while the previous build starts", async () => {

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { applyPalette, readOriginal, saveRecord } from "../scripts/lib/record.ts";
+import { applyPalette, readRecord, saveRecord } from "../scripts/lib/record.ts";
+import { restoreApp } from "../scripts/lib/reuse.ts";
 import { partAt, type Place, readArtwork } from "../src/desktop/theme/icon.ts";
 import { createRecolor, type PaletteName, palettes } from "../src/desktop/theme/palettes.ts";
 import { patchTheme } from "../src/desktop/theme/patch.ts";
@@ -104,6 +105,7 @@ for (const name of names) {
 
 test("changes the palette of a built app and back, and restores the original", async () => {
     const app = await mkdtemp(join(tmpdir(), "palette-"));
+    const staging = await mkdtemp(join(tmpdir(), "palette-"));
     try {
         const path = join(app, "Discord.exe");
         const original = new Uint8Array(Buffer.concat([host(["dark", "midnight"]), Buffer.alloc(300_000, 7)]));
@@ -121,23 +123,30 @@ test("changes the palette of a built app and back, and restores the original", a
             return { bytes, theme };
         };
         assert.equal(await applyPalette(app, "p5r"), false);
-        assert.equal(await readOriginal(app), undefined);
+        assert.equal(await readRecord(app), undefined);
         const { bytes, theme } = await patch("p3r");
-        await saveRecord(app, { file: "Discord.exe", original, bytes, theme, pictures });
+        await saveRecord(app, { file: "Discord.exe", bytes, theme, pictures }, new Blob([original]), "1.2");
         await writeFile(path, bytes);
         await writeFile(join(app, "app.ico"), "");
+        const restore = async () => {
+            const record = (await readRecord(app))!;
+            assert.equal(record.version, "1.2");
+            await restoreApp(app, record, staging);
+        };
         for (const name of ["p5r", "p4g", "p4g", "p3r"] as const) {
             assert.equal(await applyPalette(app, name), true);
             assert.deepEqual(new Uint8Array(await readFile(path)), (await patch(name)).bytes);
             assert.deepEqual(new Uint8Array(await readFile(join(app, "app.ico"))), (await readArtwork(name)).icon);
-            assert.deepEqual(await readOriginal(app), { file: "Discord.exe", bytes: original });
+            await restore();
+            assert.deepEqual(new Uint8Array(await readFile(join(staging, "Discord.exe"))), original);
         }
 
         await writeFile(path, new Uint8Array(bytes.length));
         await assert.rejects(applyPalette(app, "p5r"), /not at its place/);
-        await assert.rejects(readOriginal(app), /was changed/);
+        await assert.rejects(restore(), /was changed/);
         assert.deepEqual(new Uint8Array(await readFile(path)), new Uint8Array(bytes.length));
     } finally {
         await rm(app, { recursive: true, force: true });
+        await rm(staging, { recursive: true, force: true });
     }
 });

@@ -11,8 +11,10 @@ import { recolor, type ThemeColors } from "../../src/desktop/theme/patch.ts";
 const blockSize = 4096;
 
 /** Kept next to a built app. */
-interface ProgramRecord {
+export interface ProgramRecord {
     file: string;
+    /** The version of Discord, if it is known. */
+    version?: string;
     theme?: ThemeColors;
     pictures: Place[];
     /** The blocks of the program that the patches changed. `originalName` holds what they were before. */
@@ -24,21 +26,32 @@ const recordName = "p3r-record.json";
 const originalName = "p3r-original.bin";
 export const recordFiles = [recordName, originalName];
 
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-
-async function readRecord(app: string) {
+export async function readRecord(app: string) {
     const text = await readFile(join(app, recordName), "utf8").catch(() => undefined);
     return text === undefined ? undefined : (JSON.parse(text) as ProgramRecord);
 }
 
-/** Saves what it takes to recolor the app, and to patch it again without a download. */
-export async function saveRecord(app: string, { file, original, bytes, theme, pictures }: PatchedProgram) {
+/** Saves what it takes to recolor the app, and to patch or update it without a full download. */
+export async function saveRecord(
+    app: string,
+    { file, bytes, theme, pictures }: PatchedProgram,
+    original: Blob,
+    version?: string
+) {
     const changed = new Set<number>();
-    for (let block = 0; block * blockSize < original.length; block++) {
-        const range = [block * blockSize, (block + 1) * blockSize] as const;
-        if (Buffer.compare(original.subarray(...range), bytes.subarray(...range))) {
-            changed.add(block);
+    const hash = createHash("sha256");
+    let position = 0;
+    for await (const chunk of original.stream()) {
+        hash.update(chunk);
+        for (let start = 0; start < chunk.length;) {
+            const block = Math.floor((position + start) / blockSize);
+            const end = Math.min(chunk.length, (block + 1) * blockSize - position);
+            if (Buffer.compare(chunk.subarray(start, end), bytes.subarray(position + start, position + end))) {
+                changed.add(block);
+            }
+            start = end;
         }
+        position += chunk.length;
     }
     // Another palette can change bytes that this one left alone.
     const spans = pictures.map(({ offset, length }) => [offset, length]);
@@ -51,30 +64,23 @@ export async function saveRecord(app: string, { file, original, bytes, theme, pi
         }
     }
     const blocks = [...changed].sort((a, b) => a - b);
-    const parts = blocks.map(block => original.subarray(block * blockSize, (block + 1) * blockSize));
-    await writeFile(join(app, originalName), Buffer.concat(parts));
-    const record: ProgramRecord = { file, theme, pictures, blocks, sha256: sha256(original) };
+    const parts = blocks.map(block => original.slice(block * blockSize, (block + 1) * blockSize));
+    await writeFile(join(app, originalName), new Blob(parts).stream());
+    const record: ProgramRecord = { file, version, theme, pictures, blocks, sha256: hash.digest("hex") };
     await writeFile(join(app, recordName), JSON.stringify(record));
 }
 
-/** Returns the program as it was before the patches, if the app was built with a record. */
-export async function readOriginal(app: string) {
-    const record = await readRecord(app);
-    if (!record) {
-        return;
-    }
-    const bytes = new Uint8Array(await readFile(join(app, record.file)));
+/** Returns the program as it was before the patches. */
+export async function readOriginal(app: string, { file, blocks, sha256 }: ProgramRecord) {
+    const bytes = new Uint8Array(await readFile(join(app, file)));
     const original = await readFile(join(app, originalName));
-    let position = 0;
-    for (const block of record.blocks) {
-        const part = original.subarray(position, position + blockSize);
-        bytes.set(part, block * blockSize);
-        position += part.length;
-    }
-    if (sha256(bytes) !== record.sha256) {
+    blocks.forEach((block, index) => {
+        bytes.set(original.subarray(index * blockSize, (index + 1) * blockSize), block * blockSize);
+    });
+    if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
         throw new Error("The installed app was changed.");
     }
-    return { file: record.file, bytes };
+    return bytes;
 }
 
 const withoutColors = (text: string) => text.replace(/#[0-9a-f]{8}/gi, "");
