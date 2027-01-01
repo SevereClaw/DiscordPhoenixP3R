@@ -282,6 +282,7 @@ class Watcher {
     void play() {
         if (holding || transition.load(page.pixels, width, height)) {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            transition.choose({cursor.x - origin.x, cursor.y - origin.y});
             double start = now(), time = 0;
             while (!quitting && time < Transition::length && GetForegroundWindow() == discord) {
                 double progress = time / Transition::length;

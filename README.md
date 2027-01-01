@@ -6,12 +6,12 @@ A mod for the desktop version of Discord Phoenix with color themes in the style 
 
 ![The opening animation: a slash opens into a blue panel where a moon clock strikes midnight](docs/splash.gif)
 
-![The transition between pages: a shimmering band sweeps over the window and the new page appears behind it](docs/transition.gif)
+![The transition between pages: a star, glass shards, the hand of a clock and other shapes open the new page](docs/transition.gif)
 
 - **Persona 3 Reload theme.** Deep Dark Hour navy, menu blue and cyan accents. It replaces the Onyx theme. Light, Ash and Dark stay as they are.
 - **Three palettes.** Blue P3R, golden P4G and red P5R. They color Discord, the animations, the cards and the menu. Choose one in the menu or with `--palette`, then restart Discord. Nothing is downloaded again.
 - **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
-- **Transitions between pages (Windows).** A shimmering slanted band sweeps over the window when you open another channel, server or tab, and the new page appears behind it.
+- **Transitions between pages (Windows).** Another channel, server or tab opens in a new way each time: a slanted band, a moon, the hand of a clock, a star, strips, a slash, glass shards or comic dots. All eight play in random order before one comes again.
 - **Updates in the background.** Discord starts at once. Meanwhile the mod looks for new versions of Discord and of itself, downloads them and gets them ready for the next start. From one version of Discord to the next it downloads only the changes, about 30–55 MB instead of 250–370 MB. An update of the mod alone does not download Discord again.
 - **Notifications in the style of the game (Windows).** Messages and calls appear as slanted cards. A click opens the chat, as usual. They replace the pop-ups of Windows and stay in its notification center.
 - **A menu for the mod (Windows).** Switch the animations, cards, theme and palette, go back to the previous build of Discord, or write a bug report. Open it with the icon in the tray or with Ctrl+Alt+P in Discord.

@@ -11,7 +11,7 @@ struct Item {
 };
 const Item items[] = {
     {L"splash", L"--no-splash", L"Заставка", L"Opening animation", L"Анимация, пока Discord загружается.", L"Plays while Discord loads."},
-    {L"transitions", L"--no-transitions", L"Переходы", L"Page transitions", L"Полоса, которая открывает новый канал или сервер.", L"A band that opens another channel or server."},
+    {L"transitions", L"--no-transitions", L"Переходы", L"Page transitions", L"Новый канал или сервер каждый раз открывается по-другому.", L"Another channel or server opens in a new way each time."},
     {L"cards", L"--windows-notifications", L"Карточки уведомлений", L"Notification cards", L"Если выключить, вернутся обычные уведомления Windows.",
      L"Without them you get the usual pop-ups of Windows."},
     {L"update-notice", L"--no-update-notice", L"Предлагать обновления", L"Offer updates", L"Карточка, когда обновление скачано. Без неё оно включится при следующем запуске.", L"A card when an update is ready. Without it the update waits for the next start."},
