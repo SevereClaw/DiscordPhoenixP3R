@@ -4,6 +4,7 @@ import type { Progress } from "../shared/progress.ts";
 import { compressFile, type Entry, pack, storeFile } from "../shared/zip.ts";
 import type { architectures, platforms } from "./download.ts";
 import { patchExperimentSettings } from "./experiments/settings.ts";
+import { patchBuildExpiry } from "./expiry.ts";
 import { findIcon, findTray, partAt, type Place, readArtwork } from "./theme/icon.ts";
 import { patchTheme, type ThemeColors } from "./theme/patch.ts";
 
@@ -183,6 +184,7 @@ export async function patchProgram(
 
     report(`Patching ${file}`);
     patchPhoenixHost(bytes, hostAbi[arch]);
+    await attempt("Could not turn off the expiry of", () => patchBuildExpiry(bytes));
     if (experiments) {
         report("Patching Experiments settings…");
         await attempt("Could not enable Experiments in", () => patchExperimentSettings(bytes));
