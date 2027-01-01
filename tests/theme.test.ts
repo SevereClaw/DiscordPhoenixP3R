@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { applyPalette, saveTheme } from "../scripts/lib/palette.ts";
+import { createRecolor, type PaletteName, palettes } from "../src/desktop/theme/palettes.ts";
 import { patchTheme } from "../src/desktop/theme/patch.ts";
-import { persona3r } from "../src/desktop/theme/persona3r.ts";
+
+const names = Object.keys(palettes) as PaletteName[];
+const persona3r = createRecolor("p3r");
 
 const colors = {
     "background-base-lower": "#000000ff",
@@ -30,7 +37,7 @@ for (const indent of [undefined, 2]) {
     test(`recolors only Midnight and keeps the size (indent ${indent})`, () => {
         const bytes = host(["dark", "midnight", "darker"], indent);
         const size = bytes.length;
-        assert.equal(patchTheme(bytes), Object.keys(colors).length);
+        assert.deepEqual(JSON.parse(patchTheme(bytes).colors.replace(/^"colors":\s*/, "") + "}"), colors);
         assert.equal(bytes.length, size);
 
         const [dark, midnight, darker] = readThemes(bytes);
@@ -58,4 +65,61 @@ test("keeps the alpha of recolored tokens and always returns #rrggbbaa", () => {
 test("rejects a missing or ambiguous theme", () => {
     assert.throws(() => patchTheme(host(["dark"])), /uniquely/);
     assert.throws(() => patchTheme(host(["midnight", "midnight"])), /uniquely/);
+});
+
+function luminance(color: string) {
+    const [red, green, blue] = [1, 3, 5].map(offset => {
+        const channel = parseInt(color.slice(offset, offset + 2), 16) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrast(one: string, other: string) {
+    const [dark, light] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+}
+
+for (const name of names) {
+    test(`keeps text readable in ${name}`, () => {
+        const { neutrals, accents, base, main, mainPressed, accent, accentPressed, onAccent, onWhite, link, mention } =
+            palettes[name];
+        assert.equal(neutrals.length, 11);
+        assert.equal(accents.length, 8);
+        for (const [text, background] of [
+            ["#ffffff", main],
+            ["#ffffff", mainPressed],
+            [onAccent, accent],
+            [onAccent, accentPressed],
+            [onWhite, "#ffffff"],
+            [link, base],
+            [mention, base],
+            [neutrals[7], base]
+        ]) {
+            assert.ok(contrast(text, background) >= 4.5, `${text} on ${background}`);
+        }
+    });
+}
+
+test("changes the palette of a built app and back", async () => {
+    const app = await mkdtemp(join(tmpdir(), "palette-"));
+    try {
+        const path = join(app, "Discord.exe");
+        const bytes = host(["dark", "midnight"]);
+        assert.equal(await applyPalette(app, "p5r"), false);
+        await saveTheme(app, "Discord.exe", patchTheme(bytes));
+        await writeFile(path, bytes);
+        for (const name of ["p5r", "p4g", "p4g", "p3r"] as const) {
+            assert.equal(await applyPalette(app, name), true);
+            const expected = host(["dark", "midnight"]);
+            patchTheme(expected, name);
+            assert.deepEqual(new Uint8Array(await readFile(path)), expected);
+        }
+
+        await writeFile(path, new Uint8Array(bytes.length));
+        await assert.rejects(applyPalette(app, "p5r"), /not at its place/);
+        assert.deepEqual(new Uint8Array(await readFile(path)), new Uint8Array(bytes.length));
+    } finally {
+        await rm(app, { recursive: true, force: true });
+    }
 });

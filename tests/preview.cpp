@@ -1,7 +1,8 @@
-// Usage: preview.exe CARDS.png RUSSIAN_MENU.png ENGLISH_MENU.png
-// Draws example notifications and the menu, to look at them without Discord.
+// Usage: preview.exe CARDS.png RUSSIAN_MENU.png ENGLISH_MENU.png [PALETTE]
+// Checks the shader of the transition and draws example notifications, the opening animation and the menu, to look at them without Discord.
 #include "../splash/menu.h"
 #include "../splash/notices.h"
+#include "../splash/transition.h"
 
 const float scale = 2;
 
@@ -40,6 +41,15 @@ int wmain(int count, wchar_t **arguments) {
     if (count < 4 || Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
         return 2;
     }
+    if (count > 4) {
+        choosePalette(arguments[4]);
+    }
+    // Nothing else notices a broken shader, because Discord then works without transitions.
+    const std::string shader = shaderWithPalette();
+    Com<ID3DBlob> code;
+    if (FAILED(D3DCompile(shader.data(), shader.size(), nullptr, nullptr, nullptr, "pixel", "ps_4_0", 0, 0, code.put(), nullptr))) {
+        return 3;
+    }
     const wchar_t *examples[] = {
         L"<toast><text>Fumika</text><text>\U0001F648\u2764\uFE0F &#x1F44D;\U0001F3FD</text><action content='Пометить как прочитанное' arguments='a'/><action content='\U0001F44D' arguments='b'/></toast>",
         L"<toast><text>Очень длинное имя с эмодзи \U0001F389 (#общий-канал, Сервер)</text><text>Длинное сообщение \U0001F602, которое не помещается в две строки карточки, поэтому его конец должен "
@@ -48,7 +58,7 @@ int wmain(int count, wchar_t **arguments) {
         L"<toast><text>Mitsuru</text><text>Two long buttons</text><action content='Mark this one as read' arguments='a'/><action content='Reply with a long text' arguments='b'/></toast>",
     };
     TextWriter writer;
-    Gdiplus::Bitmap page((INT)(notice::width * scale), (INT)(4 * 152 * scale), PixelFormat32bppPARGB);
+    Gdiplus::Bitmap page((INT)(notice::width * scale), (INT)((4 * 152 + scene::height / 2) * scale), PixelFormat32bppPARGB);
     Gdiplus::Graphics sheet(&page);
     sheet.Clear(Gdiplus::Color(32, 32, 32));
     int top = 0;
@@ -60,6 +70,14 @@ int wmain(int count, wchar_t **arguments) {
               [&](TextWriter &text) { notice::write(text, toast, buttons); });
         top += area.cy;
     }
+
+    SIZE half = {(LONG)(scene::width / 2 * scale), (LONG)(scene::height / 2 * scale)};
+    paint(sheet, writer, top, half,
+          [&](Gdiplus::Graphics &g) {
+              g.ScaleTransform(.5f, .5f);
+              scene::draw(g, 2, 0);
+          },
+          [](TextWriter &) {});
 
     if (!save(page, arguments[1])) {
         return 1;

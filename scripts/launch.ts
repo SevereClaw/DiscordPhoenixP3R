@@ -6,12 +6,13 @@ import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
 import { getDesktopPackage, isArchitecture, isPlatform } from "../src/desktop/download.ts";
-import { replacedTheme } from "../src/desktop/theme/persona3r.ts";
+import { isPalette, palettes, replacedTheme } from "../src/desktop/theme/palettes.ts";
 import { writeLog } from "./lib/log.ts";
 import { findRelease, isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
+import { applyPalette } from "./lib/palette.ts";
 import { plainText } from "./lib/progress.ts";
 import { writeReport } from "./lib/report.ts";
-import { readDisabled } from "./lib/settings.ts";
+import { readDisabled, readPalette } from "./lib/settings.ts";
 import { downloadSplash, playSplash } from "./lib/splash.ts";
 import { startProgram } from "./lib/startProgram.ts";
 import { describeError, DownloadError, modRevision, startApp, switchBuild, updateApp } from "./lib/updater.ts";
@@ -76,6 +77,7 @@ async function main() {
             quick: { type: "boolean", default: false },
             "no-mod-update": { type: "boolean", default: false },
             "no-theme-pin": { type: "boolean", default: false },
+            palette: { type: "string" },
             "no-splash": { type: "boolean", default: false },
             "no-transitions": { type: "boolean", default: false },
             "no-update-notice": { type: "boolean", default: false },
@@ -87,14 +89,15 @@ async function main() {
         }
     });
     if (values.help) {
-        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--no-splash] [--no-transitions] [--no-update-notice] [--windows-notifications]
+        console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--palette ${Object.keys(palettes).join("|")}] [--no-splash] [--no-transitions] [--no-update-notice] [--windows-notifications]
 
 Installs or updates the patched Discord Phoenix, then starts it.
 If a new version cannot be patched or crashes at once, the last working version starts instead.
 --update-only prints the app directory instead of starting Discord.
 --quick exits with code ${updateRequired} instead of installing an update.
 --no-mod-update does not update the mod itself.
---no-theme-pin uses the theme chosen in Discord's settings. Persona 3 Reload is named Onyx there.
+--no-theme-pin uses the theme chosen in Discord's settings. The theme of the mod is named Onyx there.
+--palette chooses the colors instead of the menu: p3r, p4g or p5r.
 --no-splash skips the opening animation of the installed Windows version.
 --no-transitions skips the animation between pages of the installed Windows version.
 --no-update-notice does not offer mod updates while Discord runs.
@@ -111,6 +114,11 @@ If a new version cannot be patched or crashes at once, the last working version 
         throw new Error(`Unsupported system: ${process.platform} ${process.arch}.`);
     }
 
+    if (values.palette !== undefined && !isPalette(values.palette)) {
+        throw new Error(`Choose --palette ${Object.keys(palettes).join("|")}.`);
+    }
+    const chosenPalette = values.palette;
+
     const root = resolve(values.directory);
     logFile = join(root, "launcher.log");
     if (values.report) {
@@ -126,7 +134,8 @@ If a new version cannot be patched or crashes at once, the last working version 
         return;
     }
     const disabled = await readDisabled(root);
-    const options = (
+    const palette = chosenPalette ?? (await readPalette(root));
+    const options: string[] = (
         [
             "no-theme-pin",
             "no-mod-update",
@@ -138,6 +147,9 @@ If a new version cannot be patched or crashes at once, the last working version 
     )
         .filter(name => values[name])
         .map(name => `--${name}`);
+    if (chosenPalette) {
+        options.push("--palette", chosenPalette);
+    }
     const splash = (...extra: string[]) => playSplash(repository, join(root, "builds"), [...extra, ...options]);
     if (values["check-update"]) {
         const version = await findRelease(repository);
@@ -201,12 +213,20 @@ If a new version cannot be patched or crashes at once, the last working version 
             if (!executable) {
                 throw new Error(`No Discord executable in ${directory}.`);
             }
+            try {
+                if (!(await applyPalette(directory, palette)) && palette !== "p3r") {
+                    log("This build of Discord cannot change its palette.");
+                }
+            } catch (error) {
+                // The files are in use while Discord is already open.
+                log(`Could not change the palette. ${describeError(error)}`);
+            }
             // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
             const theme = values["no-theme-pin"] || disabled.has("theme") ? [] : ["--theme", replacedTheme];
             return startProgram(executable, theme, directory, watch ? crashDelay : 0);
         },
         async warnUnthemed() {
-            log("This version of Discord changed its theme format, so it starts without Persona 3 Reload.");
+            log("This version of Discord changed its theme format, so it starts without the theme of the mod.");
             await playSplash(repository, join(root, "builds"), ["--unthemed"]);
         },
         log
