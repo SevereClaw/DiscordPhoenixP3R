@@ -4,6 +4,7 @@ import type { Progress } from "../shared/progress.ts";
 import { compressFile, type Entry, pack, storeFile } from "../shared/zip.ts";
 import type { architectures, platforms } from "./download.ts";
 import { patchExperimentSettings } from "./experiments/settings.ts";
+import { findIcon, findTray, partAt, type Place, readArtwork } from "./theme/icon.ts";
 import { patchTheme, type ThemeColors } from "./theme/patch.ts";
 
 const executables = {
@@ -17,12 +18,21 @@ const hostAbi = {
     arm64: "arm64-v8a"
 };
 
+export interface PatchedProgram {
+    file: string;
+    original: Bytes;
+    bytes: Bytes;
+    theme?: ThemeColors;
+    pictures: Place[];
+}
+
 export interface DesktopPatchOptions {
     experiments?: boolean;
     theme?: boolean;
     onProgress?: (progress: Progress) => void;
     onWarning?: (message: string) => void;
-    onThemed?: (file: string, theme: ThemeColors) => void;
+    /** Gets the program before the patches, and where the theme and the icons are. */
+    onPatched?: (patched: PatchedProgram) => void;
     onUnthemed?: () => void;
 }
 
@@ -99,11 +109,60 @@ function octalField(bytes: Uint8Array) {
     return parseInt(field, 8);
 }
 
+/** Patches the main program of the app in place. */
+export async function patchProgram(
+    bytes: Bytes,
+    file: string,
+    platform: keyof typeof platforms,
+    arch: keyof typeof architectures,
+    { experiments = true, theme = true, onProgress, onWarning, onPatched, onUnthemed }: DesktopPatchOptions = {}
+) {
+    const report = (status: string) => onProgress?.({ status, completed: 0, total: 0 });
+    const attempt = async (problem: string, patch: () => void | Promise<void>) => {
+        try {
+            await patch();
+            return true;
+        } catch (error) {
+            onWarning?.(`${problem} ${file}. ${error instanceof Error ? error.message : String(error)}`);
+            return false;
+        }
+    };
+    const patched: PatchedProgram = { file, bytes, original: onPatched ? bytes.slice() : bytes, pictures: [] };
+
+    report(`Patching ${file}`);
+    patchPhoenixHost(bytes, hostAbi[arch]);
+    if (experiments) {
+        report("Patching Experiments settings…");
+        await attempt("Could not enable Experiments in", () => patchExperimentSettings(bytes));
+    }
+    if (theme) {
+        report("Applying the theme…");
+        const themed = await attempt("Could not apply the theme to", () => {
+            patched.theme = patchTheme(bytes);
+        });
+        if (!themed) {
+            onUnthemed?.();
+        }
+    }
+    if (theme && platform === "win") {
+        const artwork = await readArtwork("p3r");
+        await attempt(
+            "Could not change the icon of",
+            () => void patched.pictures.push(...findIcon(bytes, artwork.icon))
+        );
+        await attempt("Could not change the tray icon of", () => void patched.pictures.push(...findTray(bytes)));
+        for (const place of patched.pictures) {
+            bytes.set(partAt(artwork, place), place.offset);
+        }
+    }
+    onPatched?.(patched);
+}
+
 export async function* desktopFiles(
     tar: Blob | ReadableStream<Bytes>,
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
-    { experiments = true, theme = true, onProgress, onWarning, onThemed, onUnthemed }: DesktopPatchOptions = {}
+    options: DesktopPatchOptions = {}
 ) {
     const executablePaths = executables[platform];
     const names = new Set<string>();
@@ -153,28 +212,10 @@ export async function* desktopFiles(
 
             let file: ReadableStream<Bytes>;
             if (executablePaths.includes(name)) {
-                onProgress?.({ status: `Patching ${name}`, completed: start, total });
+                const report = ({ status }: Pick<Progress, "status">) =>
+                    options.onProgress?.({ status, completed: start, total });
                 const bytes = await input.readBytes(size);
-                patchPhoenixHost(bytes, hostAbi[arch]);
-                if (experiments) {
-                    onProgress?.({ status: "Patching Experiments settings…", completed: start, total });
-                    try {
-                        patchExperimentSettings(bytes);
-                    } catch (error) {
-                        const reason = error instanceof Error ? error.message : String(error);
-                        onWarning?.(`Could not enable Experiments in ${name}. ${reason}`);
-                    }
-                }
-                if (theme) {
-                    onProgress?.({ status: "Applying the Persona 3 Reload theme…", completed: start, total });
-                    try {
-                        onThemed?.(name, patchTheme(bytes));
-                    } catch (error) {
-                        const reason = error instanceof Error ? error.message : String(error);
-                        onWarning?.(`Could not apply the Persona 3 Reload theme to ${name}. ${reason}`);
-                        onUnthemed?.();
-                    }
-                }
+                await patchProgram(bytes, name, platform, arch, { ...options, onProgress: report });
                 let position = 0;
                 file = new ReadableStream({
                     pull(controller) {
@@ -186,6 +227,9 @@ export async function* desktopFiles(
                         }
                     }
                 });
+            } else if (options.theme !== false && platform === "win" && name === "app.ico") {
+                await input.skip(size);
+                file = new Blob([(await readArtwork("p3r")).icon]).stream();
             } else {
                 file = input.stream(size);
             }

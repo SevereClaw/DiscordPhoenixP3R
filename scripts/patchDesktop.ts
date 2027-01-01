@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto";
-import { createWriteStream, openAsBlob } from "node:fs";
-import { chmod, mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
+import { constants, createWriteStream, openAsBlob } from "node:fs";
+import { chmod, cp, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
 import { createBrotliDecompress } from "node:zlib";
 
-import { desktopFiles, type DesktopPatchOptions, desktopZip } from "../src/desktop/archive.ts";
+import {
+    desktopFiles,
+    type DesktopPatchOptions,
+    desktopZip,
+    type PatchedProgram,
+    patchProgram
+} from "../src/desktop/archive.ts";
 import {
     type architectures,
     downloadDesktopPackage,
@@ -18,8 +24,8 @@ import {
 } from "../src/desktop/download.ts";
 import { writeArchive } from "./lib/archiveOutput.ts";
 import { checkOutput } from "./lib/output.ts";
-import { saveTheme } from "./lib/palette.ts";
 import { createProgressDisplay, trackBytes } from "./lib/progress.ts";
+import { readOriginal, recordFiles, saveRecord } from "./lib/record.ts";
 import { createStallGuard } from "./lib/stallGuard.ts";
 import { describeError } from "./lib/updater.ts";
 
@@ -45,8 +51,8 @@ async function extractDesktop(
     options: DesktopPatchOptions
 ) {
     const total = tar.size;
-    let themed: Parameters<NonNullable<DesktopPatchOptions["onThemed"]>> | undefined;
-    const files = desktopFiles(tar, platform, arch, { ...options, onThemed: (...theme) => (themed = theme) });
+    let program: PatchedProgram | undefined;
+    const files = desktopFiles(tar, platform, arch, { ...options, onPatched: patched => (program = patched) });
     for await (const { name, file, permissions, start } of files) {
         const parts = name.split("/");
         if (process.platform === "win32" && parts.some(part => /[ .]$/.test(part))) {
@@ -62,25 +68,54 @@ async function extractDesktop(
         await pipeline(stream, createWriteStream(destination));
         await chmod(destination, permissions).catch(() => {});
     }
-    if (themed) {
-        await saveTheme(directory, ...themed);
+    if (program) {
+        await saveRecord(directory, program);
     }
 }
 
-async function writeDesktopDirectory(
-    tar: Blob,
+/** Patches the program of an installed app again. Returns false if that app cannot be used. */
+async function repatch(
+    from: string,
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
     destination: string,
     force: boolean,
     options: DesktopPatchOptions
 ) {
+    let original: Awaited<ReturnType<typeof readOriginal>>;
+    try {
+        original = await readOriginal(from);
+    } catch (error) {
+        options.onWarning?.(`Could not reuse the installed app. ${describeError(error)}`);
+    }
+    if (!original) {
+        return false;
+    }
+    const { file, bytes } = original;
+    await writeDesktopDirectory(destination, force, async staging => {
+        const skipped = new Set([file, ...recordFiles].map(name => join(from, name)));
+        await cp(from, staging, {
+            recursive: true,
+            mode: constants.COPYFILE_FICLONE,
+            filter: source => !skipped.has(source)
+        });
+        let program: PatchedProgram | undefined;
+        await patchProgram(bytes, file, platform, arch, { ...options, onPatched: patched => (program = patched) });
+        await writeFile(join(staging, file), bytes);
+        await chmod(join(staging, file), (await stat(join(from, file))).mode).catch(() => {});
+        await saveRecord(staging, program!);
+    });
+    return true;
+}
+
+/** `fill` writes the app into a temporary directory, which then replaces the destination. */
+async function writeDesktopDirectory(destination: string, force: boolean, fill: (staging: string) => Promise<void>) {
     const stagingDirectory = await mkdtemp(join(dirname(destination), ".discord-phoenix-"));
     const staging = join(stagingDirectory, "app");
     const backup = join(stagingDirectory, "previous");
     let keepBackup = false;
     try {
-        await extractDesktop(tar, platform, arch, staging, options);
+        await fill(staging);
         const replacing = checkOutput(destination, force, "directory");
         if (replacing) {
             await rename(destination, backup);
@@ -141,6 +176,7 @@ async function main() {
             platform: { type: "string" },
             architecture: { type: "string", default: process.arch },
             input: { type: "string" },
+            from: { type: "string" },
             sha256: { type: "string" },
             output: { type: "string" },
             force: { type: "boolean", short: "f", default: false },
@@ -156,6 +192,7 @@ Usage: pnpm patch-desktop [--input FILE.distro] [--sha256 HASH] [--platform linu
 
 Without --input, downloads the latest Phoenix build for this computer's platform and architecture.
 With --input, patches an already downloaded full.distro archive instead, which also works offline.
+--from DIRECTORY patches an app that this command installed again, if possible without a download.
 --sha256 accepts a hex digest or an SRI hash (sha256-…) and verifies the input archive.
 --no-experiments skips the optional patch that enables Experiments in Settings.
 --no-theme keeps Discord's original Midnight theme instead of Persona 3 Reload.
@@ -200,6 +237,28 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
     const destination = resolve(output);
     const zip = output.toLowerCase().endsWith(".zip");
     checkOutput(destination, values.force, zip ? "file" : "directory");
+
+    const options: DesktopPatchOptions = {
+        experiments: !values["no-experiments"],
+        theme: !values["no-theme"],
+        onProgress: progress.update,
+        onWarning(message) {
+            progress.clear();
+            console.warn(message);
+            report({ log: message });
+        },
+        onUnthemed: () => report({ unthemed: true })
+    };
+    if (
+        values.from &&
+        !zip &&
+        (await repatch(resolve(values.from), platform, arch, destination, values.force, options))
+    ) {
+        progress.update({ status: "Desktop patch complete", completed: 1, total: 1 });
+        progress.finish();
+        console.log(output);
+        return;
+    }
 
     progress.message(
         input
@@ -251,17 +310,6 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
         downloading = false;
 
         const tar = await openAsBlob(tarPath);
-        const options: DesktopPatchOptions = {
-            experiments: !values["no-experiments"],
-            theme: !values["no-theme"],
-            onProgress: progress.update,
-            onWarning(message) {
-                progress.clear();
-                console.warn(message);
-                report({ log: message });
-            },
-            onUnthemed: () => report({ unthemed: true })
-        };
         if (zip) {
             progress.message("Patching and compressing the app…");
             const archive = await desktopZip(tar, platform, arch, options);
@@ -270,7 +318,9 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
             await writeArchive(archive, destination, values.force, writeStatus, progress.update);
         } else {
             progress.message("Patching and extracting the app…");
-            await writeDesktopDirectory(tar, platform, arch, destination, values.force, options);
+            await writeDesktopDirectory(destination, values.force, staging =>
+                extractDesktop(tar, platform, arch, staging, options)
+            );
         }
         progress.update({ status: "Desktop patch complete", completed: 1, total: 1 });
         progress.finish();

@@ -1,7 +1,7 @@
-// Usage: splash.exe BUILDS_DIRECTORY [--offer VERSION | --replace | --unthemed | --menu] [OPTIONS OF THE LAUNCHER]
+// Usage: splash.exe BUILDS_DIRECTORY [--ready | --replace | --unthemed | --menu] [OPTIONS OF THE LAUNCHER]
 // Plays the opening animation until a window of a program inside BUILDS_DIRECTORY appears.
 // Then stays until that program ends, and plays a transition whenever it opens another page.
-// Now and then it asks the launcher for a new version, which starts this program with --offer to show a card.
+// Now and then it lets the launcher update in the background, which starts this program with --ready to offer a restart.
 // --menu shows the menu of the mod, which a click on the icon in the tray or Ctrl+Alt+P opens.
 // --unthemed only tells the user that the theme could not be applied.
 #include "icon.h"
@@ -21,13 +21,13 @@
 
 namespace {
 const double splashTimeout = 25, searchTimeout = 60, updateInterval = 30 * 60;
-const DWORD updateFound = 10;
+const DWORD updateReady = 10, updateBusy = 11;
 const UINT trayMessage = WM_APP + 1;
 HINSTANCE instance;
 bool menuClicked = false;
 int menuKey = 0;
 std::wstring builds, root, options;
-bool splash = true, transitions = true, updates = true, cards = true, animated = true, skipped = false, quitting = false, menuWanted = false, settingsChanged = false;
+bool splash = true, transitions = true, cards = true, animated = true, skipped = false, quitting = false, menuWanted = false, settingsChanged = false;
 
 bool belongsToDiscord(HANDLE process) {
     wchar_t path[2048];
@@ -320,31 +320,10 @@ HANDLE run(std::wstring command) {
     return process.hProcess;
 }
 
-/** Asks the launcher for a new version of the mod every half an hour, until it has offered one. */
-class UpdateCheck {
-  public:
-    ~UpdateCheck() { CloseHandle(process); }
-
-    void look() {
-        if (process) {
-            DWORD code;
-            if (WaitForSingleObject(process, 0) != WAIT_TIMEOUT) {
-                done = GetExitCodeProcess(process, &code) && code == updateFound;
-                CloseHandle(process);
-                process = nullptr;
-            }
-        } else if (updates && !done && settings::isOn(root, L"update-notice") && now() - checked > updateInterval) {
-            checked = now();
-            process = run(L"\"" + root + L"runtime\\node.exe\" \"" + root + L"mod\\scripts\\launch.ts\" --directory \"" +
-                          root.substr(0, root.size() - 1) + L"\" --check-update" + options);
-        }
-    }
-
-  private:
-    HANDLE process = nullptr;
-    double checked = now();
-    bool done = false;
-};
+/** Runs the launcher without a window for one of its small tasks. */
+HANDLE runTask(const wchar_t *task) {
+    return run(L"\"" + root + L"runtime\\node.exe\" \"" + root + L"mod\\scripts\\launch.ts\" --directory \"" + root.substr(0, root.size() - 1) + L"\" " + task + options);
+}
 
 /** Puts the icon of the menu into the tray and offers its hotkey while Discord is in front. */
 class MenuAccess {
@@ -366,7 +345,7 @@ class MenuAccess {
         data.uID = 1;
         data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         data.uCallbackMessage = trayMessage;
-        data.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+        data.hIcon = (HICON)LoadImageW(instance, iconResource(IconKind::menu), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
         lstrcpynW(data.szTip, offer::russian() ? L"Меню P3R (Ctrl+Alt+P)" : L"P3R menu (Ctrl+Alt+P)", ARRAYSIZE(data.szTip));
         if (!wanted) {
             Shell_NotifyIconW(NIM_DELETE, &data);
@@ -420,7 +399,7 @@ void watchDiscord(HWND control) {
         }
     };
     applySettings();
-    UpdateCheck update;
+    double updated = now();
     double searching = now();
     while (!quitting) {
         if (!process) {
@@ -440,8 +419,9 @@ void watchDiscord(HWND control) {
             searching = now();
         }
 
-        if (process) {
-            update.look();
+        if (process && now() - updated > updateInterval) {
+            updated = now();
+            CloseHandle(runTask(L"--background"));
         }
         if (settingsChanged) {
             settingsChanged = false;
@@ -531,7 +511,7 @@ bool isBusy() {
 }
 
 /** Shows the card until the user answers or Discord ends. */
-offer::Button askForUpdate(const std::wstring &version) {
+offer::Button askForRestart() {
     HDC screen = GetDC(nullptr);
     float scale = GetDeviceCaps(screen, LOGPIXELSX) / 96.f;
     ReleaseDC(nullptr, screen);
@@ -549,7 +529,7 @@ offer::Button askForUpdate(const std::wstring &version) {
         offer::Button hovered = offer::buttonAt((cursor.x - place.x) / scale, (cursor.y - place.y) / scale);
         overlay.present([&](Gdiplus::Graphics &graphics) {
             graphics.ScaleTransform(scale, scale);
-            offer::draw(graphics, version, hovered, time);
+            offer::draw(graphics, hovered, time);
         });
         dispatchMessages();
         if (skipped && hovered != offer::Button::none) {
@@ -567,7 +547,8 @@ offer::Button askForUpdate(const std::wstring &version) {
     return offer::Button::later;
 }
 
-void offerUpdate(const std::wstring &version) {
+/** The update is already installed, so a restart is all it needs. */
+void offerRestart() {
     CreateMutexW(nullptr, FALSE, L"DiscordP3ROffer");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         return;
@@ -578,21 +559,9 @@ void offerUpdate(const std::wstring &version) {
         }
         Sleep(3000);
     }
-    if (askForUpdate(version) != offer::Button::update) {
-        return;
-    }
-    // Discord stays open during the download. The launcher shows its own window if something fails.
-    std::wstring launcher = L"\"" + root + L"Discord P3R.exe\"";
-    HANDLE process = run(launcher + L" --update-only" + options);
-    DWORD code = 1;
-    if (process) {
-        WaitForSingleObject(process, INFINITE);
-        GetExitCodeProcess(process, &code);
-        CloseHandle(process);
-    }
-    if (code == 0) {
+    if (discordRuns() && askForRestart() == offer::Button::restart) {
         endDiscord();
-        CloseHandle(run(launcher + options));
+        CloseHandle(run(L"\"" + root + L"Discord P3R.exe\"" + options));
     }
 }
 
@@ -617,11 +586,6 @@ LRESULT CALLBACK handleMenu(HWND window, UINT message, WPARAM wide, LPARAM low) 
     return DefWindowProcW(window, message, wide, low);
 }
 
-/** Runs the launcher without a window for one of its small tasks. */
-HANDLE runTask(const wchar_t *task) {
-    return run(L"\"" + root + L"runtime\\node.exe\" \"" + root + L"mod\\scripts\\launch.ts\" --directory \"" + root.substr(0, root.size() - 1) + L"\" " + task + options);
-}
-
 int showMenu() {
     using namespace menu;
     CreateMutexW(nullptr, FALSE, menuClass);
@@ -634,7 +598,7 @@ int showMenu() {
     type.lpfnWndProc = handleMenu;
     type.hInstance = instance;
     type.hCursor = LoadCursorW(nullptr, (PCWSTR)IDC_ARROW);
-    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    type.hIcon = LoadIconW(instance, iconResource(IconKind::menu));
     type.lpszClassName = menuClass;
     RegisterClassW(&type);
 
@@ -716,9 +680,13 @@ int showMenu() {
             restart();
             return;
         }
-        task = runTask(item == checkUpdate ? L"--check-update" : item == switchBuild ? L"--switch-build" : L"--report");
+        task = runTask(item == checkUpdate ? L"--background" : item == switchBuild ? L"--switch-build" : L"--report");
         job = item;
-        say(L"Секунду…", L"One moment…");
+        if (item == checkUpdate) {
+            say(L"Ищу и скачиваю обновления…", L"Looking for updates and downloading them…");
+        } else {
+            say(L"Секунду…", L"One moment…");
+        }
     };
 
     double start = now(), marker = 0, last = start;
@@ -733,12 +701,14 @@ int showMenu() {
             CloseHandle(task);
             task = nullptr;
             stale = true;
-            if (job == checkUpdate && code == updateFound) {
-                say(L"Вышла новая версия мода.", L"There is a new version of the mod.");
+            if (job == checkUpdate && code == updateReady) {
+                say(L"Обновление готово. Перезапустите Discord.", L"An update is ready. Restart Discord.");
+            } else if (job == checkUpdate && code == updateBusy) {
+                say(L"Обновление уже скачивается.", L"An update is already downloading.");
             } else if (code != 0) {
                 say(L"Не получилось. Причина записана в отчёте об ошибке.", L"That did not work. The bug report has the reason.");
             } else if (job == checkUpdate) {
-                say(L"Новых версий мода нет.", L"The mod is up to date.");
+                say(L"Новых обновлений нет.", L"There are no new updates.");
             } else if (job == switchBuild) {
                 restart();
                 break;
@@ -843,12 +813,11 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     instance = handleOfInstance;
     builds = std::wstring(arguments[1]) + L"\\";
     root = builds.substr(0, builds.find_last_of(L"\\/", builds.size() - 2) + 1);
-    bool replace = false, menu = false;
-    std::wstring version;
+    bool replace = false, menu = false, ready = false;
     for (int index = 2; index < count; index++) {
         std::wstring argument = arguments[index];
-        if (argument == L"--offer" && index + 1 < count) {
-            version = arguments[++index];
+        if (argument == L"--ready") {
+            ready = true;
         } else if (argument == L"--unthemed") {
             explainMissingTheme();
             return 0;
@@ -860,7 +829,6 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
             options += L" " + argument;
             splash &= argument != L"--no-splash";
             transitions &= argument != L"--no-transitions";
-            updates &= argument != L"--no-update-notice" && argument != L"--no-mod-update";
             cards &= argument != L"--windows-notifications";
         }
     }
@@ -883,7 +851,7 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     type.hInstance = instance;
     type.hCursor = LoadCursorW(nullptr, (PCWSTR)IDC_ARROW);
     type.lpszClassName = windowClass;
-    if (!version.empty()) {
+    if (ready) {
         type.lpszClassName = offerClass;
     } else {
         endOtherPlayers();
@@ -897,8 +865,10 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
         return 1;
     }
 
-    if (!version.empty()) {
-        offerUpdate(version);
+    if (ready) {
+        if (settings::isOn(root, L"update-notice") && options.find(L"--no-update-notice") == std::wstring::npos) {
+            offerRestart();
+        }
         return 0;
     }
     // Do not cover a Discord that is already open.

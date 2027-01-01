@@ -17,8 +17,8 @@ VIAddVersionKey /LANG=0 "FileDescription" "Discord Phoenix P3R Setup (unofficial
 VIAddVersionKey /LANG=0 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=0 "LegalCopyright" "ISC"
 
-!define MUI_ICON "icon.ico"
-!define MUI_UNICON "icon.ico"
+!define MUI_ICON "icons/p3r.ico"
+!define MUI_UNICON "icons/p3r.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "sidebar.bmp"
 !define MUI_WELCOMEPAGE_TEXT "$(Welcome)"
 !define MUI_FINISHPAGE_NOAUTOCLOSE
@@ -33,8 +33,8 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "ISC"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Russian"
 
-LangString Welcome ${LANG_ENGLISH} "This installs Discord Phoenix with the Persona 3 Reload theme. Discord itself (about 250 MB) is downloaded from Discord's server during setup.$\r$\n$\r$\nThis is an unofficial fan project, not affiliated with Discord, ATLUS or SEGA. Modified clients are against Discord's Terms of Service, so use it at your own risk."
-LangString Welcome ${LANG_RUSSIAN} "Программа установит Discord Phoenix с темой Persona 3 Reload. Сам Discord (около 250 МБ) скачается с сервера Discord во время установки.$\r$\n$\r$\nЭто неофициальный фанатский проект, не связанный с Discord, ATLUS и SEGA. Изменённые клиенты нарушают условия использования Discord, поэтому вы используете мод на свой риск."
+LangString Welcome ${LANG_ENGLISH} "This installs Discord Phoenix with themes in the style of Persona. Discord itself (about 250 MB) is downloaded from Discord's server during setup.$\r$\n$\r$\nThis is an unofficial fan project, not affiliated with Discord, ATLUS or SEGA. Modified clients are against Discord's Terms of Service, so use it at your own risk."
+LangString Welcome ${LANG_RUSSIAN} "Программа установит Discord Phoenix с темами в стиле Persona. Сам Discord (около 250 МБ) скачается с сервера Discord во время установки.$\r$\n$\r$\nЭто неофициальный фанатский проект, не связанный с Discord, ATLUS и SEGA. Изменённые клиенты нарушают условия использования Discord, поэтому вы используете мод на свой риск."
 LangString Downloading ${LANG_ENGLISH} "Downloading and patching Discord. This can take a few minutes."
 LangString Downloading ${LANG_RUSSIAN} "Скачиваю и настраиваю Discord. Это может занять несколько минут."
 LangString DownloadFailed ${LANG_ENGLISH} "The mod is installed, but Discord could not be downloaded yet. The reason is in the list. Setup will try again when you start Discord P3R."
@@ -55,6 +55,7 @@ Section
     ; Unpacked Discord plus the downloaded archive.
     AddSize 900000
     SetOutPath "$INSTDIR"
+    !insertmacro StopUpdate
     !insertmacro ClosePlayer
     RMDir /r "$INSTDIR\mod"
     RMDir /r "$INSTDIR\mod.old"
@@ -85,6 +86,7 @@ Section
 SectionEnd
 
 Section "Uninstall"
+    !insertmacro StopUpdate
     ; Windows refuses to rename a folder with a running program.
     ${If} ${FileExists} "$INSTDIR\builds\*.*"
         ClearErrors
@@ -104,6 +106,7 @@ Section "Uninstall"
     Delete "$INSTDIR\state.json"
     Delete "$INSTDIR\settings.ini"
     Delete "$INSTDIR\launcher.log"
+    Delete "$INSTDIR\update.lock"
     Delete "$INSTDIR\report.txt"
     Delete "$INSTDIR\Discord P3R.exe"
     Delete "$INSTDIR\Discord P3R.ico"

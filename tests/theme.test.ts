@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { applyPalette, saveTheme } from "../scripts/lib/palette.ts";
+import { applyPalette, readOriginal, saveRecord } from "../scripts/lib/record.ts";
+import { partAt, type Place, readArtwork } from "../src/desktop/theme/icon.ts";
 import { createRecolor, type PaletteName, palettes } from "../src/desktop/theme/palettes.ts";
 import { patchTheme } from "../src/desktop/theme/patch.ts";
 
@@ -101,23 +102,40 @@ for (const name of names) {
     });
 }
 
-test("changes the palette of a built app and back", async () => {
+test("changes the palette of a built app and back, and restores the original", async () => {
     const app = await mkdtemp(join(tmpdir(), "palette-"));
     try {
         const path = join(app, "Discord.exe");
-        const bytes = host(["dark", "midnight"]);
+        const original = new Uint8Array(Buffer.concat([host(["dark", "midnight"]), Buffer.alloc(300_000, 7)]));
+        const pictures: Place[] = [
+            { offset: 20_000, source: "icon", start: 100, length: 5000 },
+            { offset: 290_000, source: "tray", start: 0, length: 359 }
+        ];
+        const patch = async (name: PaletteName) => {
+            const bytes = original.slice();
+            const theme = patchTheme(bytes, name);
+            const artwork = await readArtwork(name);
+            for (const place of pictures) {
+                bytes.set(partAt(artwork, place), place.offset);
+            }
+            return { bytes, theme };
+        };
         assert.equal(await applyPalette(app, "p5r"), false);
-        await saveTheme(app, "Discord.exe", patchTheme(bytes));
+        assert.equal(await readOriginal(app), undefined);
+        const { bytes, theme } = await patch("p3r");
+        await saveRecord(app, { file: "Discord.exe", original, bytes, theme, pictures });
         await writeFile(path, bytes);
+        await writeFile(join(app, "app.ico"), "");
         for (const name of ["p5r", "p4g", "p4g", "p3r"] as const) {
             assert.equal(await applyPalette(app, name), true);
-            const expected = host(["dark", "midnight"]);
-            patchTheme(expected, name);
-            assert.deepEqual(new Uint8Array(await readFile(path)), expected);
+            assert.deepEqual(new Uint8Array(await readFile(path)), (await patch(name)).bytes);
+            assert.deepEqual(new Uint8Array(await readFile(join(app, "app.ico"))), (await readArtwork(name)).icon);
+            assert.deepEqual(await readOriginal(app), { file: "Discord.exe", bytes: original });
         }
 
         await writeFile(path, new Uint8Array(bytes.length));
         await assert.rejects(applyPalette(app, "p5r"), /not at its place/);
+        await assert.rejects(readOriginal(app), /was changed/);
         assert.deepEqual(new Uint8Array(await readFile(path)), new Uint8Array(bytes.length));
     } finally {
         await rm(app, { recursive: true, force: true });

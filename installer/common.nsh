@@ -1,7 +1,7 @@
 Unicode true
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
-Icon "icon.ico"
+Icon "icons/p3r.ico"
 !include "LogicLib.nsh"
 !include "WinMessages.nsh"
 !define LAUNCH '"$INSTDIR\runtime\node.exe" "$INSTDIR\mod\scripts\launch.ts" --directory "$INSTDIR"'
@@ -23,6 +23,18 @@ Icon "icon.ico"
         SendMessage $1 ${WM_CLOSE} 0 0 /TIMEOUT=500
         Sleep 100
     ${Next}
+!macroend
+
+; Ends an update that runs in the background, which would keep files in use.
+!macro StopUpdate
+    ${If} ${FileExists} "$INSTDIR\update.lock"
+        FileOpen $1 "$INSTDIR\update.lock" r
+        FileRead $1 $0
+        FileClose $1
+        nsExec::Exec 'taskkill /F /T /FI "PID eq $0" /FI "IMAGENAME eq node.exe"'
+        Pop $0
+        Delete "$INSTDIR\update.lock"
+    ${EndIf}
 !macroend
 
 ; Runs the launcher with its output in the details list and leaves the exit code in $0.

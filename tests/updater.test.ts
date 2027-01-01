@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,24 +7,22 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 import type { StartResult } from "../scripts/lib/startProgram.ts";
-import { DownloadError, startApp, switchBuild, updateApp } from "../scripts/lib/updater.ts";
+import { DownloadError, installedApp, lockUpdates, startApp, switchBuild, updateApp } from "../scripts/lib/updater.ts";
 
 let root: string;
 let builds: string[];
+let sources: (string | undefined)[];
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "updater-"));
     builds = [];
+    sources = [];
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-function run(
-    version: string | Error,
-    { mod = "m1", fail = false, offline = false, unthemed = false, now = 0, checkOnly = false } = {}
-) {
+function run(version: string | Error, { mod = "m1", fail = false, offline = false, unthemed = false, now = 0 } = {}) {
     return updateApp({
         root,
         mod,
-        checkOnly,
         now: () => now,
         log() {},
         async lookup() {
@@ -32,8 +31,9 @@ function run(
             }
             return version;
         },
-        async build(destination) {
+        async build(destination, from) {
             builds.push(basename(destination));
+            sources.push(from && basename(from));
             if (offline) {
                 throw new DownloadError("connection lost");
             }
@@ -114,13 +114,49 @@ test("reinstalls when the build directory was deleted", async () => {
     assert.ok(existsSync(join(root, "builds", "1-m1", "app")));
 });
 
-test("only reports an update when asked to check", async () => {
-    assert.equal(await run("1", { checkOnly: true }), undefined);
-    assert.deepEqual(builds, []);
+test("finds the installed build without looking for an update", async () => {
+    assert.equal(await installedApp(root), undefined);
     await run("1");
-    assert.equal(await run("1", { checkOnly: true }), "1-m1");
-    assert.equal(await run("2", { checkOnly: true }), undefined);
-    assert.deepEqual(builds, ["1-m1"]);
+    assert.equal(await installedApp(root), join(root, "builds", "1-m1"));
+    await run("2");
+    await rm(join(root, "builds", "2-m1"), { recursive: true });
+    assert.equal(await installedApp(root), join(root, "builds", "1-m1"));
+});
+
+test("offers the installed build for reuse only when Discord stays the same", async () => {
+    await run("1");
+    await run("1", { mod: "m2" });
+    await run("2", { mod: "m2" });
+    assert.deepEqual(sources, [undefined, "1-m1", undefined]);
+});
+
+test("keeps an update that finishes while the previous build starts", async () => {
+    await run("1");
+    await startApp({
+        root,
+        app: join(root, "builds", "1-m1"),
+        log() {},
+        async start() {
+            await run("2");
+            return "running";
+        },
+        async warnUnthemed() {}
+    });
+    assert.equal(await installedApp(root), join(root, "builds", "2-m1"));
+});
+
+test("lets only one process update", async () => {
+    const unlock = await lockUpdates(root, false);
+    assert.ok(unlock);
+    assert.equal(await lockUpdates(root, false), undefined);
+    const next = lockUpdates(root, true);
+    await unlock();
+    await (await next)!();
+
+    // A process that was killed leaves its lock.
+    const ended = spawnSync(process.execPath, ["--version"]).pid;
+    await writeFile(join(root, "update.lock"), String(ended));
+    assert.ok(await lockUpdates(root, false));
 });
 
 test("retries at the next start when the download failed", async () => {

@@ -3,16 +3,21 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <string>
+#include "palette.h"
 
-/** Writes the icon into `root`. Returns its path, or nothing if that fails. */
+enum class IconKind { app = 11, file = 21, menu = 31 };
+
+inline PCWSTR iconResource(IconKind kind) { return MAKEINTRESOURCEW((int)kind + (palette - palettes)); }
+
+/** Writes the icon of the palette into `root`. Each has its own name, because Windows remembers icons by their path. Returns its path, or nothing if that fails. */
 inline std::wstring writeIcon(HINSTANCE instance, const std::wstring &root) {
-    HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(2), (PCWSTR)RT_RCDATA);
+    HRSRC resource = FindResourceW(instance, iconResource(IconKind::file), (PCWSTR)RT_RCDATA);
     if (!resource) {
         return L"";
     }
     DWORD size = SizeofResource(instance, resource), written = 0;
     const void *content = LockResource(LoadResource(instance, resource));
-    std::wstring path = root + L"Discord P3R.ico";
+    std::wstring path = root + L"runtime\\icon-" + palette->setting + L".ico";
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         return L"";
@@ -59,7 +64,7 @@ inline void setWindowIcon(HINSTANCE instance, HWND window) {
     DWORD_PTR answer;
     for (auto [type, metric] : {std::pair{ICON_BIG, SM_CXICON}, std::pair{ICON_SMALL, SM_CXSMICON}}) {
         int size = GetSystemMetricsForDpi(metric, GetDpiForWindow(window));
-        if (HANDLE icon = LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, LR_SHARED)) {
+        if (HANDLE icon = LoadImageW(instance, iconResource(IconKind::app), IMAGE_ICON, size, size, LR_SHARED)) {
             SendMessageTimeoutW(window, WM_SETICON, type, (LPARAM)icon, SMTO_ABORTIFHUNG, 1000, &answer);
         }
     }

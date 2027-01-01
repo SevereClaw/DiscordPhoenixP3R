@@ -1,7 +1,15 @@
-1 ICON "icon.ico"
-2 RCDATA "icon.ico"
+// In the order of the palettes: the icon, the same as a file, and the one of the menu.
+11 ICON "icons/p3r.ico"
+12 ICON "icons/p4g.ico"
+13 ICON "icons/p5r.ico"
+21 RCDATA "icons/p3r.ico"
+22 RCDATA "icons/p4g.ico"
+23 RCDATA "icons/p5r.ico"
+31 ICON "icons/p3r-menu.ico"
+32 ICON "icons/p4g-menu.ico"
+33 ICON "icons/p5r-menu.ico"
 1 VERSIONINFO
-FILEVERSION 1,6,0,0
+FILEVERSION 1,8,0,0
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
