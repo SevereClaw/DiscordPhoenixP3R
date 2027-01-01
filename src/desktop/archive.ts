@@ -4,9 +4,12 @@ import type { Progress } from "../shared/progress.ts";
 import { compressFile, type Entry, pack, storeFile } from "../shared/zip.ts";
 import type { architectures, platforms } from "./download.ts";
 import { patchExperimentSettings } from "./experiments/settings.ts";
+import { findIcon, findTray, partAt, type Place, readArtwork } from "./theme/icon.ts";
 import { patchTheme, type ThemeColors } from "./theme/patch.ts";
 
-const executables = {
+export const manifestName = "delta_manifest.json";
+
+export const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
     osx: ["Discord Development.app/Contents/MacOS/Discord Development", "Discord Phoenix.app/Contents/MacOS/Discord"],
     win: ["DiscordDevelopment.exe", "Discord.exe"]
@@ -17,16 +20,24 @@ const hostAbi = {
     arm64: "arm64-v8a"
 };
 
+export interface PatchedProgram {
+    file: string;
+    bytes: Bytes;
+    theme?: ThemeColors;
+    pictures: Place[];
+}
+
 export interface DesktopPatchOptions {
     experiments?: boolean;
     theme?: boolean;
     onProgress?: (progress: Progress) => void;
     onWarning?: (message: string) => void;
-    onThemed?: (file: string, theme: ThemeColors) => void;
+    /** Gets the patched program, and where the theme and the icons are. */
+    onPatched?: (patched: PatchedProgram) => void;
     onUnthemed?: () => void;
 }
 
-function readTar(reader: ReadableStreamDefaultReader<Bytes>) {
+export function readTar(reader: ReadableStreamDefaultReader<Bytes>) {
     let remaining: Bytes | undefined;
 
     async function readChunk(size: number) {
@@ -99,82 +110,131 @@ function octalField(bytes: Uint8Array) {
     return parseInt(field, 8);
 }
 
+/** Yields the files of a desktop tar archive. The caller has to read or skip exactly `size` bytes of each from `input`. */
+export async function* tarEntries(input: ReturnType<typeof readTar>) {
+    const names = new Set<string>();
+    let longName: string | undefined;
+    let offset = 0;
+    while (true) {
+        const header = await input.readBytes(512);
+        if (header.every(byte => byte === 0)) {
+            return;
+        }
+        const checksum = octalField(header.subarray(148, 156));
+        header.fill(32, 148, 156);
+        if (header.reduce((sum, byte) => sum + byte, 0) !== checksum) {
+            throw new Error("Invalid desktop tar header checksum.");
+        }
+
+        const size = octalField(header.subarray(124, 136));
+        const padding = (512 - (size % 512)) % 512;
+        const start = offset + 512;
+        offset = start + size + padding;
+        const type = header[156];
+        if (type === 0x4c) {
+            // Discord uses GNU long-name records for paths inside the macOS bundle.
+            longName = stringField(await input.readBytes(size));
+            await input.skip(padding);
+            continue;
+        }
+        const path = longName ?? stringField(header.subarray(0, 100));
+        longName = undefined;
+        if (path === manifestName) {
+            yield { name: path, size, start, permissions: 0 };
+            await input.skip(padding);
+            continue;
+        }
+        if ((type !== 0 && type !== 0x30) || !path.startsWith("files/")) {
+            throw new Error(`Unexpected desktop tar entry: ${path}`);
+        }
+        const name = path.slice("files/".length);
+        if (!isSafePath(name) || names.has(name)) {
+            throw new Error(`Invalid or duplicate desktop file: ${name}`);
+        }
+        names.add(name);
+        yield { name, size, start, permissions: octalField(header.subarray(100, 108)) & 0o777 };
+        await input.skip(padding);
+    }
+}
+
+export function isSafePath(name: string) {
+    return !/[\\:\0]/.test(name) && !name.split("/").some(part => !part || part === "." || part === "..");
+}
+
+/** Patches the main program of the app in place. */
+export async function patchProgram(
+    bytes: Bytes,
+    file: string,
+    platform: keyof typeof platforms,
+    arch: keyof typeof architectures,
+    { experiments = true, theme = true, onProgress, onWarning, onPatched, onUnthemed }: DesktopPatchOptions = {}
+) {
+    const report = (status: string) => onProgress?.({ status, completed: 0, total: 0 });
+    const attempt = async (problem: string, patch: () => void | Promise<void>) => {
+        try {
+            await patch();
+            return true;
+        } catch (error) {
+            onWarning?.(`${problem} ${file}. ${error instanceof Error ? error.message : String(error)}`);
+            return false;
+        }
+    };
+    const patched: PatchedProgram = { file, bytes, pictures: [] };
+
+    report(`Patching ${file}`);
+    patchPhoenixHost(bytes, hostAbi[arch]);
+    if (experiments) {
+        report("Patching Experiments settings…");
+        await attempt("Could not enable Experiments in", () => patchExperimentSettings(bytes));
+    }
+    if (theme) {
+        report("Applying the theme…");
+        const themed = await attempt("Could not apply the theme to", () => {
+            patched.theme = patchTheme(bytes);
+        });
+        if (!themed) {
+            onUnthemed?.();
+        }
+    }
+    if (theme && platform === "win") {
+        const artwork = await readArtwork("p3r");
+        await attempt(
+            "Could not change the icon of",
+            () => void patched.pictures.push(...findIcon(bytes, artwork.icon))
+        );
+        await attempt("Could not change the tray icon of", () => void patched.pictures.push(...findTray(bytes)));
+        for (const place of patched.pictures) {
+            bytes.set(partAt(artwork, place), place.offset);
+        }
+    }
+    onPatched?.(patched);
+}
+
 export async function* desktopFiles(
     tar: Blob | ReadableStream<Bytes>,
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
-    { experiments = true, theme = true, onProgress, onWarning, onThemed, onUnthemed }: DesktopPatchOptions = {}
+    options: DesktopPatchOptions = {}
 ) {
     const executablePaths = executables[platform];
     const names = new Set<string>();
     const total = tar instanceof Blob ? tar.size : 0;
     const reader = (tar instanceof Blob ? tar.stream() : tar).getReader();
     const input = readTar(reader);
-    let longName: string | undefined;
-    let offset = 0;
     try {
-        while (true) {
-            const header = await input.readBytes(512);
-            if (header.every(byte => byte === 0)) {
-                break;
-            }
-            const checksum = octalField(header.subarray(148, 156));
-            header.fill(32, 148, 156);
-            if (header.reduce((sum, byte) => sum + byte, 0) !== checksum) {
-                throw new Error("Invalid desktop tar header checksum.");
-            }
-
-            const size = octalField(header.subarray(124, 136));
-            const padding = (512 - (size % 512)) % 512;
-            const start = offset + 512;
-            offset = start + size + padding;
-            const type = header[156];
-            if (type === 0x4c) {
-                // Discord uses GNU long-name records for paths inside the macOS bundle.
-                longName = stringField(await input.readBytes(size));
-                await input.skip(padding);
+        for await (const { name, size, start, permissions } of tarEntries(input)) {
+            if (name === manifestName) {
+                await input.skip(size);
                 continue;
-            }
-            const path = longName ?? stringField(header.subarray(0, 100));
-            longName = undefined;
-            if (path === "delta_manifest.json") {
-                await input.skip(size + padding);
-                continue;
-            }
-            if ((type !== 0 && type !== 0x30) || !path.startsWith("files/")) {
-                throw new Error(`Unexpected desktop tar entry: ${path}`);
-            }
-            const name = path.slice("files/".length);
-            const parts = name.split("/");
-            if (parts.some(part => !part || part === "." || part === "..") || /[\\:\0]/.test(name) || names.has(name)) {
-                throw new Error(`Invalid or duplicate desktop file: ${name}`);
             }
             names.add(name);
 
             let file: ReadableStream<Bytes>;
             if (executablePaths.includes(name)) {
-                onProgress?.({ status: `Patching ${name}`, completed: start, total });
+                const report = ({ status }: Pick<Progress, "status">) =>
+                    options.onProgress?.({ status, completed: start, total });
                 const bytes = await input.readBytes(size);
-                patchPhoenixHost(bytes, hostAbi[arch]);
-                if (experiments) {
-                    onProgress?.({ status: "Patching Experiments settings…", completed: start, total });
-                    try {
-                        patchExperimentSettings(bytes);
-                    } catch (error) {
-                        const reason = error instanceof Error ? error.message : String(error);
-                        onWarning?.(`Could not enable Experiments in ${name}. ${reason}`);
-                    }
-                }
-                if (theme) {
-                    onProgress?.({ status: "Applying the Persona 3 Reload theme…", completed: start, total });
-                    try {
-                        onThemed?.(name, patchTheme(bytes));
-                    } catch (error) {
-                        const reason = error instanceof Error ? error.message : String(error);
-                        onWarning?.(`Could not apply the Persona 3 Reload theme to ${name}. ${reason}`);
-                        onUnthemed?.();
-                    }
-                }
+                await patchProgram(bytes, name, platform, arch, { ...options, onProgress: report });
                 let position = 0;
                 file = new ReadableStream({
                     pull(controller) {
@@ -186,12 +246,13 @@ export async function* desktopFiles(
                         }
                     }
                 });
+            } else if (options.theme !== false && platform === "win" && name === "app.ico") {
+                await input.skip(size);
+                file = new Blob([(await readArtwork("p3r")).icon]).stream();
             } else {
                 file = input.stream(size);
             }
-            const permissions = octalField(header.subarray(100, 108)) & 0o777;
             yield { name, file, permissions, start };
-            await input.skip(padding);
         }
         if (!executablePaths.some(path => names.has(path))) {
             throw new Error(`The archive is missing ${executablePaths.join(" or ")}.`);

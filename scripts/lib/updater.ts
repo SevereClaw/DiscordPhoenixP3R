@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { StartResult } from "./startProgram.ts";
 
 const retryDelay = 6 * 60 * 60 * 1000;
 const staleDelay = 24 * 60 * 60 * 1000;
+const lockLimit = 3 * 60 * 60 * 1000;
 
 interface Build {
     version: string;
@@ -32,10 +34,9 @@ export interface UpdateOptions {
     root: string;
     mod: string;
     lookup: () => Promise<string>;
-    build: (destination: string) => Promise<{ unthemed?: boolean } | void>;
+    /** `from` is an installed build, which can save a download. */
+    build: (destination: string, from?: string) => Promise<{ unthemed?: boolean } | void>;
     log: (message: string) => void;
-    /** Only look for an update, and return undefined when one has to be built. */
-    checkOnly?: boolean;
     now?: () => number;
 }
 
@@ -93,15 +94,58 @@ async function prune(builds: string, keep: Set<string>) {
     }
 }
 
+function findInstalled(root: string, { current, previous }: State) {
+    return [current, previous].find(build => build && existsSync(join(root, "builds", build.directory)));
+}
+
+/** Returns the directory of the installed build, if there is one. */
+export async function installedApp(root: string) {
+    const build = findInstalled(root, await readState(join(root, "state.json")));
+    return build && join(root, "builds", build.directory);
+}
+
+/** Lets only one process update. Returns a function that ends this, or nothing if another process is busy and `wait` is off. */
+export async function lockUpdates(root: string, wait: boolean) {
+    const path = join(root, "update.lock");
+    await mkdir(root, { recursive: true });
+    while (true) {
+        try {
+            await writeFile(path, String(process.pid), { flag: "wx" });
+            return () => rm(path, { force: true });
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+                throw error;
+            }
+        }
+        const owner = Number(await readFile(path, "utf8").catch(() => ""));
+        const info = await stat(path).catch(() => undefined);
+        if (info && (!isRunning(owner) || Date.now() - info.mtimeMs > lockLimit)) {
+            await rm(path, { force: true });
+        } else if (info && !wait) {
+            return;
+        } else {
+            await delay(300);
+        }
+    }
+}
+
+function isRunning(id: number) {
+    try {
+        return process.kill(id, 0);
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "EPERM";
+    }
+}
+
 /** Returns the directory of the newest build that could be patched. */
-export async function updateApp({ root, mod, lookup, build, log, checkOnly, now = Date.now }: UpdateOptions) {
+export async function updateApp({ root, mod, lookup, build, log, now = Date.now }: UpdateOptions) {
     const builds = join(root, "builds");
     const statePath = join(root, "state.json");
     await mkdir(builds, { recursive: true });
 
     const state = await readState(statePath);
     const usable = (candidate?: Build) => !!candidate && existsSync(join(builds, candidate.directory));
-    const current = usable(state.current) ? state.current : usable(state.previous) ? state.previous : undefined;
+    const current = findInstalled(root, state);
     const installed = current && join(builds, current.directory);
 
     let version: string;
@@ -129,9 +173,6 @@ export async function updateApp({ root, mod, lookup, build, log, checkOnly, now 
         }
     }
 
-    if (checkOnly) {
-        return;
-    }
     log(installed ? `Updating Discord ${current.version} to ${version}…` : `Installing Discord ${version}…`);
     const directory = `${version}-${mod}`;
     const destination = join(builds, directory);
@@ -140,7 +181,7 @@ export async function updateApp({ root, mod, lookup, build, log, checkOnly, now 
         if (existsSync(destination)) {
             await rm(destination, { recursive: true });
         }
-        result = await build(destination);
+        result = await build(destination, installed);
     } catch (error) {
         if (!(error instanceof DownloadError)) {
             await writeState(statePath, { ...state, failed: { version, mod, at: now() } });
@@ -207,5 +248,9 @@ export async function startApp({ root, app, start, warnUnthemed, log, now = Date
     }
     const { untested, unthemed: _, ...rest } = build;
     const settled = result === "running" ? rest : { ...rest, untested };
-    await writeState(statePath, { ...(await readState(statePath)), current: settled });
+    // An update may have finished in the meantime.
+    const state = await readState(statePath);
+    if (state.current?.directory === build.directory) {
+        await writeState(statePath, { ...state, current: settled });
+    }
 }

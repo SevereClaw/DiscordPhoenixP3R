@@ -1,4 +1,4 @@
-// Draws the card that offers an update.
+// Draws the card that offers a restart for an update.
 #pragma once
 #include "scene.h"
 #include <string>
@@ -7,23 +7,23 @@ namespace offer {
 using namespace Gdiplus;
 
 const float width = 440, height = 168;
-enum class Button { none, update, later };
+enum class Button { none, restart, later };
 
 inline LANGID language = GetUserDefaultUILanguage();
 inline bool russian() { return PRIMARYLANGID(language) == LANG_RUSSIAN; }
 
 /** The left edges of the buttons at their top. They lean like everything else. */
-const float buttonTop = 104, buttonBottom = 138, buttonLean = 9, updateLeft = 118, laterLeft = 268, buttonWidth = 138;
+const float buttonTop = 104, buttonBottom = 138, buttonLean = 9, restartLeft = 118, laterLeft = 268, buttonWidth = 138;
 
 inline Button buttonAt(float x, float y) {
     if (y < buttonTop || y > buttonBottom) {
         return Button::none;
     }
     x += buttonLean * (y - buttonTop) / (buttonBottom - buttonTop);
-    return x > updateLeft && x < updateLeft + buttonWidth ? Button::update : x > laterLeft && x < laterLeft + buttonWidth ? Button::later : Button::none;
+    return x > restartLeft && x < restartLeft + buttonWidth ? Button::restart : x > laterLeft && x < laterLeft + buttonWidth ? Button::later : Button::none;
 }
 
-inline void draw(Graphics &g, const std::wstring &version, Button hovered, double time) {
+inline void draw(Graphics &g, Button hovered, double time) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
@@ -57,12 +57,11 @@ inline void draw(Graphics &g, const std::wstring &version, Button hovered, doubl
 
     SolidBrush white(scene::rgba(0xffffff)), pale(scene::rgba(palette->pale)), navy(scene::rgba(palette->night));
     Font title(L"Segoe UI", 19, FontStyleBold, UnitPixel), text(L"Segoe UI", 14, FontStyleRegular, UnitPixel), label(L"Segoe UI", 14, FontStyleBold, UnitPixel);
-    std::wstring heading = (russian() ? L"Вышло обновление " : L"Update available: ") + version;
-    g.DrawString(heading.c_str(), -1, &title, PointF(114, 32), &white);
-    g.DrawString(russian() ? L"Скачаю его и перезапущу Discord." : L"Discord restarts when it is downloaded.", -1, &text, PointF(115, 62), &pale);
+    g.DrawString(russian() ? L"Обновление готово" : L"Update ready", -1, &title, PointF(114, 32), &white);
+    g.DrawString(russian() ? L"Перезапустить Discord сейчас?" : L"Restart Discord now?", -1, &text, PointF(115, 62), &pale);
 
     auto button = [&](Button which, float left, const wchar_t *caption) {
-        bool main = which == Button::update, bright = which == hovered;
+        bool main = which == Button::restart, bright = which == hovered;
         const PointF outline[] = {{left, buttonTop}, {left + buttonWidth, buttonTop}, {left + buttonWidth - buttonLean, buttonBottom}, {left - buttonLean, buttonBottom}};
         SolidBrush fill(main ? scene::rgba(bright ? palette->light : 0xffffff) : scene::rgba(palette->accent, bright ? .35 : .08));
         g.FillPolygon(&fill, outline, 4);
@@ -75,7 +74,7 @@ inline void draw(Graphics &g, const std::wstring &version, Button hovered, doubl
         centered.SetLineAlignment(StringAlignmentCenter);
         g.DrawString(caption, -1, &label, RectF(left - buttonLean / 2, buttonTop, buttonWidth, buttonBottom - buttonTop), &centered, main ? &navy : &white);
     };
-    button(Button::update, updateLeft, russian() ? L"Обновить" : L"Update");
+    button(Button::restart, restartLeft, russian() ? L"Перезапустить" : L"Restart");
     button(Button::later, laterLeft, russian() ? L"Позже" : L"Later");
 }
 } // namespace offer

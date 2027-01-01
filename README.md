@@ -12,12 +12,12 @@ A mod for the desktop version of Discord Phoenix with color themes in the style 
 - **Three palettes.** Blue P3R, golden P4G and red P5R. They color Discord, the animations, the cards and the menu. Choose one in the menu or with `--palette`, then restart Discord. Nothing is downloaded again.
 - **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
 - **Transitions between pages (Windows).** A shimmering slanted band sweeps over the window when you open another channel, server or tab, and the new page appears behind it.
-- **Updates together with Discord.** Every start checks Discord's server for a new version, then downloads and patches it.
+- **Updates in the background.** Discord starts at once. Meanwhile the mod looks for new versions of Discord and of itself, downloads them and gets them ready for the next start. From one version of Discord to the next it downloads only the changes, about 30–55 MB instead of 250–370 MB. An update of the mod alone does not download Discord again.
 - **Notifications in the style of the game (Windows).** Messages and calls appear as slanted cards. A click opens the chat, as usual. They replace the pop-ups of Windows and stay in its notification center.
 - **A menu for the mod (Windows).** Switch the animations, cards, theme and palette, go back to the previous build of Discord, or write a bug report. Open it with the icon in the tray or with Ctrl+Alt+P in Discord.
 - **Bright buttons.** The main buttons of the theme look like the menus of the games.
-- **Offers updates of the mod (Windows).** While Discord is open, a card appears when a new version of the mod is released. **Update** downloads it and restarts Discord. **Later** leaves it for the next start.
-- **Its own icon (Windows).** The shortcut and Discord's button in the taskbar show the Discord logo in the style of the game.
+- **Offers a restart (Windows).** When an update is ready, a card appears. **Restart** opens the new version. **Later** leaves it for the next start.
+- **Its own icons (Windows).** A moon clock in the color of the palette stands for Discord in the Start menu, the taskbar and the tray. The icon with three lines next to it opens the menu of the mod.
 - **Falls back when an update breaks.** If a new version cannot be patched or crashes at once, the last working one starts instead. An update of the mod is installed only if it runs.
 
 ## Install on Windows
@@ -26,7 +26,7 @@ Download `DiscordPhoenixP3R-Setup.exe` from the [latest release](https://github.
 
 The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info → Run anyway**.
 
-Start Discord with the **Discord P3R** shortcut. It opens at once, or shows a window first while an update to Discord or the mod is installed. Remove the mod in Windows Settings, under installed apps.
+Start Discord with the **Discord P3R** shortcut. It opens at once, and updates are installed in the background. Remove the mod in Windows Settings, under installed apps.
 
 ## Install on Linux and macOS
 
@@ -39,7 +39,7 @@ Start Discord with the **Discord P3R** shortcut. It opens at once, or shows a wi
 
 3. Start Discord with `./discord-p3r.sh`. This also works on Windows with `discord-p3r.cmd`.
 
-The first start downloads about 250–370 MB. Always start Discord with this file, because the app does not update on its own. The script also runs `git pull` to receive fixes for the mod itself.
+The first start downloads about 250–370 MB. Always start Discord with this file, because the app does not update on its own. Updates are installed in the background and start the next time. The script also runs `git pull` to receive fixes for the mod itself.
 
 ## Options
 
@@ -50,9 +50,9 @@ The first start downloads about 250–370 MB. Always start Discord with this fil
 | `--no-mod-update`         | Do not update the mod itself.                                           |
 | `--no-splash`             | Skip the opening animation.                                             |
 | `--no-transitions`        | Skip the animation between pages.                                       |
-| `--no-update-notice`      | Do not offer mod updates while Discord is open.                         |
+| `--no-update-notice`      | Do not offer a restart when an update is ready.                         |
 | `--windows-notifications` | Keep the notification pop-ups of Windows.                               |
-| `--update-only`           | Update without starting Discord.                                        |
+| `--update-only`           | Update now, without starting Discord.                                   |
 | `--switch-build`          | Go back to the other installed build of Discord.                        |
 | `--report`                | Write a report for a bug report to `report.txt`.                        |
 | `--directory PATH`        | Keep the app somewhere else.                                            |
@@ -73,4 +73,4 @@ Raise `version` in `package.json`, then open **Actions → Release** on GitHub a
 
 ## Disclaimer
 
-This is an unofficial fan project, not affiliated with Discord, ATLUS or SEGA. It contains no files from Discord or the game: the app is downloaded from Discord's server to your computer and patched there. Modified clients are against Discord's Terms of Service, so use it at your own risk. The Discord logo belongs to Discord Inc. Please do not report bugs of the modified app to Discord.
+This is an unofficial fan project, not affiliated with Discord, ATLUS or SEGA. It contains no files from Discord or the game: the app is downloaded from Discord's server to your computer and patched there. Modified clients are against Discord's Terms of Service, so use it at your own risk. Please do not report bugs of the modified app to Discord.

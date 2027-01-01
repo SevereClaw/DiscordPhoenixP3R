@@ -1,27 +1,39 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { constants, homedir, setPriority } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
 import { getDesktopPackage, isArchitecture, isPlatform } from "../src/desktop/download.ts";
 import { isPalette, palettes, replacedTheme } from "../src/desktop/theme/palettes.ts";
 import { writeLog } from "./lib/log.ts";
-import { findRelease, isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
-import { applyPalette } from "./lib/palette.ts";
+import { isInstalled, updateFromRelease } from "./lib/modUpdate.ts";
 import { plainText } from "./lib/progress.ts";
+import { applyPalette } from "./lib/record.ts";
 import { writeReport } from "./lib/report.ts";
 import { readDisabled, readPalette } from "./lib/settings.ts";
 import { downloadSplash, playSplash } from "./lib/splash.ts";
 import { startProgram } from "./lib/startProgram.ts";
-import { describeError, DownloadError, modRevision, startApp, switchBuild, updateApp } from "./lib/updater.ts";
+import {
+    describeError,
+    DownloadError,
+    installedApp,
+    lockUpdates,
+    modRevision,
+    startApp,
+    switchBuild,
+    updateApp
+} from "./lib/updater.ts";
 import type { PatcherMessage } from "./patchDesktop.ts";
 
 const updateRequired = 10;
+const updateReady = 10;
+const updateBusy = 11;
 const crashDelay = 10_000;
 let endSplash: (() => void) | undefined;
 let logFile: string | undefined;
+let unreachable = false;
 const repository = resolve(import.meta.dirname, "..");
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
@@ -62,9 +74,11 @@ async function updateMod() {
         }
         await promisify(execFile)("git", ["-C", repository, "pull", "--ff-only", "--quiet"], {
             timeout: 20_000,
+            windowsHide: true,
             env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
         });
     } catch (error) {
+        unreachable = true;
         log(`Could not update the mod itself, continuing with the installed copy. ${describeError(error)}`);
     }
 }
@@ -82,7 +96,7 @@ async function main() {
             "no-transitions": { type: "boolean", default: false },
             "no-update-notice": { type: "boolean", default: false },
             "windows-notifications": { type: "boolean", default: false },
-            "check-update": { type: "boolean", default: false },
+            background: { type: "boolean", default: false },
             "switch-build": { type: "boolean", default: false },
             report: { type: "boolean", default: false },
             help: { type: "boolean", short: "h" }
@@ -91,18 +105,18 @@ async function main() {
     if (values.help) {
         console.log(`Usage: node scripts/launch.ts [--directory PATH] [--update-only] [--quick] [--no-mod-update] [--no-theme-pin] [--palette ${Object.keys(palettes).join("|")}] [--no-splash] [--no-transitions] [--no-update-notice] [--windows-notifications]
 
-Installs or updates the patched Discord Phoenix, then starts it.
+Starts the patched Discord Phoenix, and updates it in the background for the next start. Installs it first if necessary.
 If a new version cannot be patched or crashes at once, the last working version starts instead.
---update-only prints the app directory instead of starting Discord.
---quick exits with code ${updateRequired} instead of installing an update.
+--update-only updates first and prints the app directory instead of starting Discord.
+--quick exits with code ${updateRequired} instead of installing Discord.
 --no-mod-update does not update the mod itself.
 --no-theme-pin uses the theme chosen in Discord's settings. The theme of the mod is named Onyx there.
 --palette chooses the colors instead of the menu: p3r, p4g or p5r.
 --no-splash skips the opening animation of the installed Windows version.
 --no-transitions skips the animation between pages of the installed Windows version.
---no-update-notice does not offer mod updates while Discord runs.
+--no-update-notice does not offer a restart when an update is ready.
 --windows-notifications keeps the notifications of Windows instead of the cards of the mod.
---check-update offers a mod update if there is one, and then exits with code ${updateRequired}.
+--background only updates, and offers a restart. Exits with code ${updateReady} if an update is ready and ${updateBusy} if another one is running.
 --switch-build goes back to the other installed version of Discord, and forth again.
 --report writes a report for a bug report to report.txt in the app directory.`);
         return;
@@ -151,89 +165,132 @@ If a new version cannot be patched or crashes at once, the last working version 
         options.push("--palette", chosenPalette);
     }
     const splash = (...extra: string[]) => playSplash(repository, join(root, "builds"), [...extra, ...options]);
-    if (values["check-update"]) {
-        const version = await findRelease(repository);
-        if (version) {
-            await splash("--offer", version);
-            process.exitCode = updateRequired;
+    const update = async () => {
+        return updateApp({
+            root,
+            mod: await modRevision(["desktop", "native", "shared"].map(name => join(repository, "src", name))),
+            async lookup() {
+                const signal = AbortSignal.timeout(10_000);
+                const { filename } = await getDesktopPackage(platform, arch, signal).catch(error => {
+                    unreachable = true;
+                    throw error;
+                });
+                return filename.slice("discord-phoenix-".length, -`-${platform}-${arch}.zip`.length);
+            },
+            async build(destination, from) {
+                const script = join(repository, "scripts", "patchDesktop.ts");
+                const child = spawn(
+                    process.execPath,
+                    [script, "--output", destination, ...(from ? ["--from", from] : [])],
+                    {
+                        stdio: ["ignore", "ignore", "inherit", "ipc"],
+                        windowsHide: true
+                    }
+                );
+                const result: PatcherMessage = {};
+                child.on("message", (message: PatcherMessage) => {
+                    Object.assign(result, message);
+                    if (message.log) {
+                        writeLog(join(root, "launcher.log"), message.log);
+                    }
+                });
+                // All messages have arrived once the channel is closed.
+                const [[code]] = await Promise.all([once(child, "exit"), once(child, "disconnect")]);
+                if (result.downloadFailed) {
+                    throw new DownloadError("The download failed, see above.");
+                }
+                if (code !== 0) {
+                    throw new Error("The patcher reported an error, see above.");
+                }
+                return { unthemed: result.unthemed };
+            },
+            log
+        });
+    };
+
+    if (values.background) {
+        setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
+        const unlock = await lockUpdates(root, false);
+        if (!unlock) {
+            process.exitCode = updateBusy;
+            return;
+        }
+        try {
+            const before = await installedApp(root);
+            const updated = values["no-mod-update"] ? undefined : await updateMod();
+            const ready = (await update()) !== before;
+            if (updated) {
+                // The running player still belongs to the previous version.
+                await splash("--replace");
+            }
+            if (ready) {
+                await splash("--ready");
+            }
+            process.exitCode = ready ? updateReady : unreachable ? 1 : 0;
+        } finally {
+            await unlock();
         }
         return;
     }
-    // A quick start plays the animation at once. Otherwise an update window is open, so it waits for Discord.
-    endSplash = values.quick && !values["update-only"] ? await splash() : undefined;
-    const updated = values["no-mod-update"] ? undefined : await updateMod();
-    const app = await updateApp({
-        root,
-        mod: await modRevision(["desktop", "native", "shared"].map(name => join(repository, "src", name))),
-        async lookup() {
-            const { filename } = await getDesktopPackage(platform, arch, AbortSignal.timeout(10_000));
-            return filename.slice("discord-phoenix-".length, -`-${platform}-${arch}.zip`.length);
-        },
-        async build(destination) {
-            const script = join(repository, "scripts", "patchDesktop.ts");
-            const child = spawn(process.execPath, [script, "--output", destination], {
-                stdio: ["ignore", "ignore", "inherit", "ipc"]
-            });
-            const result: PatcherMessage = {};
-            child.on("message", (message: PatcherMessage) => {
-                Object.assign(result, message);
-                if (message.log) {
-                    writeLog(join(root, "launcher.log"), message.log);
-                }
-            });
-            // All messages have arrived once the channel is closed.
-            const [[code]] = await Promise.all([once(child, "exit"), once(child, "disconnect")]);
-            if (result.downloadFailed) {
-                throw new DownloadError("The download failed, see above.");
-            }
-            if (code !== 0) {
-                throw new Error("The patcher reported an error, see above.");
-            }
-            return { unthemed: result.unthemed };
-        },
-        log,
-        checkOnly: values.quick
-    });
-    if (!app) {
-        endSplash?.();
+
+    const installed = values["update-only"] ? undefined : await installedApp(root);
+    if (!installed && values.quick) {
         process.exitCode = updateRequired;
         return;
+    }
+    let app = installed;
+    if (!app) {
+        const unlock = await lockUpdates(root, true);
+        try {
+            if (!values["no-mod-update"]) {
+                await updateMod();
+            }
+            app = await update();
+        } finally {
+            await unlock?.();
+        }
     }
     if (values["update-only"]) {
         console.log(app);
         return;
     }
 
-    endSplash ??= await splash();
-    await startApp({
-        root,
-        app,
-        async start(directory, watch) {
-            const executable = executables[platform].map(path => join(directory, path)).find(path => existsSync(path));
-            if (!executable) {
-                throw new Error(`No Discord executable in ${directory}.`);
-            }
-            try {
-                if (!(await applyPalette(directory, palette)) && palette !== "p3r") {
-                    log("This build of Discord cannot change its palette.");
+    endSplash = await splash();
+    try {
+        await startApp({
+            root,
+            app,
+            async start(directory, watch) {
+                const executable = executables[platform]
+                    .map(path => join(directory, path))
+                    .find(path => existsSync(path));
+                if (!executable) {
+                    throw new Error(`No Discord executable in ${directory}.`);
                 }
-            } catch (error) {
-                // The files are in use while Discord is already open.
-                log(`Could not change the palette. ${describeError(error)}`);
-            }
-            // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
-            const theme = values["no-theme-pin"] || disabled.has("theme") ? [] : ["--theme", replacedTheme];
-            return startProgram(executable, theme, directory, watch ? crashDelay : 0);
-        },
-        async warnUnthemed() {
-            log("This version of Discord changed its theme format, so it starts without the theme of the mod.");
-            await playSplash(repository, join(root, "builds"), ["--unthemed"]);
-        },
-        log
-    });
-    if (updated) {
-        // The running player still belongs to the previous version.
-        await splash("--replace");
+                try {
+                    if (!(await applyPalette(directory, palette)) && palette !== "p3r") {
+                        log("This build of Discord cannot change its palette.");
+                    }
+                } catch (error) {
+                    // The files are in use while Discord is already open.
+                    log(`Could not change the palette. ${describeError(error)}`);
+                }
+                // Pinning applies the theme on this computer only. The theme synced with other devices stays as it is.
+                const theme = values["no-theme-pin"] || disabled.has("theme") ? [] : ["--theme", replacedTheme];
+                return startProgram(executable, theme, directory, watch ? crashDelay : 0);
+            },
+            async warnUnthemed() {
+                log("This version of Discord changed its theme format, so it starts without the theme of the mod.");
+                await playSplash(repository, join(root, "builds"), ["--unthemed"]);
+            },
+            log
+        });
+    } finally {
+        // Looks for updates only now, so they never delay the start.
+        if (installed) {
+            const args = [join(repository, "scripts", "launch.ts"), "--background", "--directory", root, ...options];
+            spawn(process.execPath, args, { detached: true, stdio: "ignore", windowsHide: true }).unref();
+        }
     }
 }
 
