@@ -55,10 +55,15 @@ int wmain(int count, wchar_t **arguments) {
         L"<toast><text>Очень длинное имя с эмодзи \U0001F389 (#общий-канал, Сервер)</text><text>Длинное сообщение \U0001F602, которое не помещается в две строки карточки, поэтому его конец должен "
         L"замениться многоточием, а не вылезти</text><action content='Принять' arguments='a'/><action content='Отклонить' arguments='b'/></toast>",
         L"<toast><text>Fuuka</text><text>One line\nand another \U0001F468\u200D\U0001F469\u200D\U0001F467</text></toast>",
+        L"<toast scenario='incomingCall'><text>Fumika</text><text>Входящий звонок...</text><action content='Присоединиться к звонку' arguments='a'/><action content='Отклонить' arguments='b'/></toast>",
         L"<toast><text>Mitsuru</text><text>Two long buttons</text><action content='Mark this one as read' arguments='a'/><action content='Reply with a long text' arguments='b'/></toast>",
     };
+    Toast message = parseToast(L"<toast><text>Fumika</text><text>Fumika начинает звонок.</text></toast>"), chat = parseToast(L"<toast><text>Fumika</text><text>Привет</text></toast>");
+    if (Toast call = parseToast(examples[3]); !notice::repeats(message, call) || notice::repeats(chat, call) || notice::repeats(call, message)) {
+        return 4;
+    }
     TextWriter writer;
-    Gdiplus::Bitmap page((INT)(notice::width * scale), (INT)((4 * 152 + scene::height / 2) * scale), PixelFormat32bppPARGB);
+    Gdiplus::Bitmap page((INT)(notice::width * scale), (INT)((5 * 152 + scene::height / 2) * scale), PixelFormat32bppPARGB);
     Gdiplus::Graphics sheet(&page);
     sheet.Clear(Gdiplus::Color(32, 32, 32));
     int top = 0;
