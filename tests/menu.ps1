@@ -50,7 +50,7 @@ Wait-Until "Enter chooses the next palette" { (Get-Content settings.ini -Raw) -m
 Press $left
 Press $left
 Wait-Until "Left goes back around" { (Get-Content settings.ini -Raw) -match "palette=p5r" }
-1..3 | ForEach-Object { Press $down }
+1..4 | ForEach-Object { Press $down }
 Press $enter
 Wait-Until "the menu writes a report" { (Test-Path report.txt) -and (Get-Content report.txt -Raw) -match '"2.0-b"' }
 Press $down

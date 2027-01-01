@@ -19,13 +19,14 @@ const Item items[] = {
      L"Without it Discord uses the theme from its own settings. Applies after a restart."},
     {L"palette", L"--palette", L"Палитра", L"Palette", L"P3R, P4G или P5R. Discord перекрасится после перезапуска.", L"P3R, P4G or P5R. Discord changes after a restart."},
     {nullptr, nullptr, L"Проверить обновления", L"Check for updates", L"Ищет и скачивает новые версии Discord и мода.", L"Looks for new versions of Discord and the mod, and downloads them."},
+    {nullptr, nullptr, L"Скачать Discord заново", L"Download Discord again", L"Скачивает самую новую сборку целиком, около 250 МБ, даже если она уже стоит.", L"Downloads all of the newest build, about 250 MB, even if it is already installed."},
     {nullptr, nullptr, L"Сменить сборку Discord", L"Switch Discord build", L"", L""},
     {nullptr, nullptr, L"Отчёт об ошибке", L"Bug report", L"Собирает версии и журнал в текстовый файл. Ничего не отправляет.", L"Puts versions and the log into a text file. Sends nothing."},
     {nullptr, nullptr, L"Перезапустить Discord", L"Restart Discord", L"Закрывает и снова открывает Discord.", L"Closes Discord and opens it again."},
 };
-enum : int { closeButton = -2, none = -1, toggles = 5, paletteRow = 5, checkUpdate, switchBuild, report, restartDiscord, count };
+enum : int { closeButton = -2, none = -1, toggles = 5, paletteRow = 5, checkUpdate, download, switchBuild, report, restartDiscord, count };
 
-const float width = 820, height = 520, rowHeight = 35, lean = .16f;
+const float width = 820, height = 555, rowHeight = 35, lean = .16f;
 const double introLength = .5, textDelay = .22;
 
 struct View {

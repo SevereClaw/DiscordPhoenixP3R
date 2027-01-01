@@ -681,10 +681,12 @@ int showMenu() {
             restart();
             return;
         }
-        task = runTask(item == checkUpdate ? L"--background" : item == switchBuild ? L"--switch-build" : L"--report");
+        task = runTask(item == checkUpdate ? L"--background" : item == download ? L"--background --download" : item == switchBuild ? L"--switch-build" : L"--report");
         job = item;
         if (item == checkUpdate) {
             say(L"Ищу и скачиваю обновления…", L"Looking for updates and downloading them…");
+        } else if (item == download) {
+            say(L"Скачиваю Discord. Меню можно закрыть.", L"Downloading Discord. You can close the menu.");
         } else {
             say(L"Секунду…", L"One moment…");
         }
@@ -702,13 +704,14 @@ int showMenu() {
             CloseHandle(task);
             task = nullptr;
             stale = true;
-            if (job == checkUpdate && code == updateReady) {
+            bool update = job == checkUpdate || job == download;
+            if (update && code == updateReady) {
                 say(L"Обновление готово. Перезапустите Discord.", L"An update is ready. Restart Discord.");
-            } else if (job == checkUpdate && code == updateBusy) {
+            } else if (update && code == updateBusy) {
                 say(L"Обновление уже скачивается.", L"An update is already downloading.");
             } else if (code != 0) {
                 say(L"Не получилось. Причина записана в отчёте об ошибке.", L"That did not work. The bug report has the reason.");
-            } else if (job == checkUpdate) {
+            } else if (update) {
                 say(L"Новых обновлений нет.", L"There are no new updates.");
             } else if (job == switchBuild) {
                 restart();
