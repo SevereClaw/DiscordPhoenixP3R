@@ -30,6 +30,7 @@ import { type ProgramRecord, readRecord, saveRecord } from "./lib/record.ts";
 import { applyDelta, restoreApp } from "./lib/reuse.ts";
 import { createStallGuard } from "./lib/stallGuard.ts";
 import { describeError } from "./lib/updater.ts";
+import { zstandard } from "./lib/zstandard.ts";
 
 /** Tells the launcher what an exit code cannot. */
 export interface PatcherMessage {
@@ -303,6 +304,7 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
 
     const options: DesktopPatchOptions = {
         experiments: !values["no-experiments"],
+        zstandard,
         theme: !values["no-theme"],
         onProgress: progress.update,
         onWarning(message) {

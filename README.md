@@ -18,7 +18,8 @@ A mod for the desktop version of Discord Phoenix with color themes in the style 
 - **A menu for the mod (Windows).** Switch the animations, cards, theme and palette, download Discord again, go back to its previous build, or write a bug report. Open it with the icon in the tray or with Ctrl+Alt+P in Discord.
 - **Bright buttons.** The main buttons of the theme look like the menus of the games.
 - **Offers a restart (Windows).** When an update is ready, a card appears. **Restart** opens the new version. **Later** leaves it for the next start.
-- **Its own icons (Windows).** A moon clock in the color of the palette stands for Discord in the Start menu, the taskbar and the tray. The icon with three lines next to it opens the menu of the mod.
+- **Redrawn icons in Discord.** The buttons of a call, the channels, the menus and about 700 other icons get sharp edges and the lean of the cards.
+- **Its own icon (Windows).** A moon clock in the color of the palette stands for Discord in the Start menu, the taskbar and the tray. The icon with three lines next to it opens the menu of the mod.
 - **Falls back when an update breaks.** If a new version cannot be patched or crashes at once, the last working one starts instead. An update of the mod is installed only if it runs.
 
 ## Install on Windows

@@ -5,6 +5,7 @@ import { compressFile, type Entry, pack, storeFile } from "../shared/zip.ts";
 import type { architectures, platforms } from "./download.ts";
 import { patchExperimentSettings } from "./experiments/settings.ts";
 import { patchBuildExpiry } from "./expiry.ts";
+import { type Codec, patchGlyphs } from "./theme/glyphs.ts";
 import { findIcon, findTray, partAt, type Place, readArtwork } from "./theme/icon.ts";
 import { patchTheme, type ThemeColors } from "./theme/patch.ts";
 
@@ -31,6 +32,8 @@ export interface PatchedProgram {
 export interface DesktopPatchOptions {
     experiments?: boolean;
     theme?: boolean;
+    /** The theme also redraws the icons of the interface if it gets this. */
+    zstandard?: Codec;
     onProgress?: (progress: Progress) => void;
     onWarning?: (message: string) => void;
     /** Gets the patched program, and where the theme and the icons are. */
@@ -168,7 +171,15 @@ export async function patchProgram(
     file: string,
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
-    { experiments = true, theme = true, onProgress, onWarning, onPatched, onUnthemed }: DesktopPatchOptions = {}
+    {
+        experiments = true,
+        theme = true,
+        zstandard,
+        onProgress,
+        onWarning,
+        onPatched,
+        onUnthemed
+    }: DesktopPatchOptions = {}
 ) {
     const report = (status: string) => onProgress?.({ status, completed: 0, total: 0 });
     const attempt = async (problem: string, patch: () => void | Promise<void>) => {
@@ -197,6 +208,10 @@ export async function patchProgram(
         if (!themed) {
             onUnthemed?.();
         }
+    }
+    if (theme && zstandard) {
+        report("Redrawing the icons…");
+        await attempt("Could not redraw the icons of", () => patchGlyphs(bytes, zstandard));
     }
     if (theme && platform === "win") {
         const artwork = await readArtwork("p3r");
