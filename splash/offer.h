@@ -12,6 +12,13 @@ enum class Button { none, restart, later };
 inline LANGID language = GetUserDefaultUILanguage();
 inline bool russian() { return PRIMARYLANGID(language) == LANG_RUSSIAN; }
 
+/** Anything but `ru` and `en` keeps the language of Windows. */
+inline void chooseLanguage(const std::wstring &setting) {
+    if (setting == L"ru" || setting == L"en") {
+        language = MAKELANGID(setting == L"ru" ? LANG_RUSSIAN : LANG_ENGLISH, SUBLANG_DEFAULT);
+    }
+}
+
 /** The left edges of the buttons at their top. They lean like everything else. */
 const float buttonTop = 104, buttonBottom = 138, buttonLean = 9, restartLeft = 118, laterLeft = 268, buttonWidth = 138;
 

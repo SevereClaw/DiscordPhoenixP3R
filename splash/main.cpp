@@ -392,6 +392,7 @@ void watchDiscord(HWND control) {
     std::unique_ptr<Notices> notices;
     MenuAccess access(control);
     auto applySettings = [&] {
+        offer::chooseLanguage(settings::text(root, L"language"));
         bool watch = transitions && settings::isOn(root, L"transitions"), show = cards && settings::isOn(root, L"cards");
         if (watch != !!watcher) {
             watcher.reset(watch ? new Watcher : nullptr);
@@ -641,6 +642,11 @@ int showMenu() {
         CloseHandle(run(L"\"" + root + L"Discord P3R.exe\"" + options));
         quitting = true;
     };
+    auto tellPlayers = [] {
+        for (HWND player = nullptr; (player = FindWindowExW(nullptr, player, windowClass, nullptr));) {
+            PostMessageW(player, settings::changed, 0, 0);
+        }
+    };
     auto choose = [&](int item, int step) {
         clear();
         if (item < toggles) {
@@ -651,9 +657,7 @@ int showMenu() {
             if (!settings::set(root, items[item].setting, !view.on[item])) {
                 say(L"Не удалось сохранить настройку.", L"The setting could not be saved.");
             }
-            for (HWND player = nullptr; (player = FindWindowExW(nullptr, player, windowClass, nullptr));) {
-                PostMessageW(player, settings::changed, 0, 0);
-            }
+            tellPlayers();
             refresh();
             return;
         }
@@ -669,6 +673,17 @@ int showMenu() {
             }
             palette = &next;
             clear();
+            return;
+        }
+        if (item == languageRow) {
+            const wchar_t *next = (offer::russian() + step) % 2 ? L"ru" : L"en";
+            if (!WritePrivateProfileStringW(L"mod", L"language", next, (root + L"settings.ini").c_str())) {
+                say(L"Не удалось сохранить настройку.", L"The setting could not be saved.");
+                return;
+            }
+            offer::chooseLanguage(next);
+            clear();
+            tellPlayers();
             return;
         }
         if (task) {
@@ -737,7 +752,7 @@ int showMenu() {
         GetCursorPos(&cursor);
         overlay.move({area.left, area.top});
         int pointed = itemAt((cursor.x - area.left) / scale, (cursor.y - area.top) / scale);
-        int direct = menuClicked ? paletteAt((cursor.x - area.left) / scale, (cursor.y - area.top) / scale) : -1, before = view.selected;
+        int direct = menuClicked ? optionAt((cursor.x - area.left) / scale, (cursor.y - area.top) / scale) : -1, before = view.selected;
         // The arrow keys keep their choice until the mouse moves.
         if (pointed >= 0 && (cursor.x != pointer.x || cursor.y != pointer.y || menuClicked)) {
             view.selected = pointed;
@@ -750,7 +765,7 @@ int showMenu() {
         }
         chosen |= menuKey == VK_RETURN || menuKey == VK_SPACE;
         bool back = menuKey == VK_LEFT;
-        chosen |= view.selected == paletteRow && (back || menuKey == VK_RIGHT);
+        chosen |= (view.selected == paletteRow || view.selected == languageRow) && (back || menuKey == VK_RIGHT);
         stale |= view.selected != before || chosen || view.closeHovered != (pointed == closeButton);
         view.closeHovered = pointed == closeButton;
         if (view.selected != before) {
@@ -762,7 +777,7 @@ int showMenu() {
         menuClicked = false;
         menuKey = 0;
         if (chosen) {
-            choose(view.selected, direct >= 0 ? direct - (int)(palette - palettes) : back ? -1 : 1);
+            choose(view.selected, direct >= 0 ? direct - activeOption(view, view.selected) : back ? -1 : 1);
         }
 
         double time = now(), passed = time - last;
@@ -852,6 +867,7 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
     }
 
     choosePalette(settings::paletteName(root, options));
+    offer::chooseLanguage(settings::text(root, L"language"));
 
     // Respect "Animation effects" in Windows settings.
     BOOL animations = TRUE;

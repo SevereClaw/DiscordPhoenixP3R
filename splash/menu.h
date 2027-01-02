@@ -19,15 +19,17 @@ const Item items[] = {
     {L"theme", L"--no-theme-pin", L"Тема Persona", L"Persona theme", L"Если выключить, Discord возьмёт тему из своих настроек. Сработает после перезапуска.",
      L"Without it Discord uses the theme from its own settings. Applies after a restart."},
     {L"palette", L"--palette", L"Палитра", L"Palette", L"P3R, P4G или P5R. Discord перекрасится после перезапуска.", L"P3R, P4G or P5R. Discord changes after a restart."},
+    {L"language", nullptr, L"Язык", L"Language", L"Язык меню и карточек мода. У Discord свой язык, он меняется в его настройках.",
+     L"The language of the menu and the cards of the mod. Discord has its own in its settings."},
     {nullptr, nullptr, L"Проверить обновления", L"Check for updates", L"Ищет и скачивает новые версии Discord и мода.", L"Looks for new versions of Discord and the mod, and downloads them."},
     {nullptr, nullptr, L"Скачать Discord заново", L"Download Discord again", L"Скачивает самую новую сборку целиком, около 250 МБ, даже если она уже стоит.", L"Downloads all of the newest build, about 250 MB, even if it is already installed."},
     {nullptr, nullptr, L"Сменить сборку Discord", L"Switch Discord build", L"", L""},
     {nullptr, nullptr, L"Отчёт об ошибке", L"Bug report", L"Собирает версии и журнал в текстовый файл. Ничего не отправляет.", L"Puts versions and the log into a text file. Sends nothing."},
     {nullptr, nullptr, L"Перезапустить Discord", L"Restart Discord", L"Закрывает и снова открывает Discord.", L"Closes Discord and opens it again."},
 };
-enum : int { closeButton = -2, none = -1, toggles = 5, paletteRow = 5, checkUpdate, download, switchBuild, report, restartDiscord, count };
+enum : int { closeButton = -2, none = -1, toggles = 5, paletteRow = 5, languageRow, checkUpdate, download, switchBuild, report, restartDiscord, count };
 
-const float width = 1020, height = 640, rowHeight = 37, firstRow = 88, groupGap = 20;
+const float width = 1020, height = 640, rowHeight = 34, firstRow = 88, groupGap = 20;
 const double introLength = .8;
 
 // The text and the rows lie on a plane that leans left on its way down and rises to the right.
@@ -63,12 +65,6 @@ inline int itemAt(float x, float y) {
     return none;
 }
 
-/** The palette under the pointer, or -1. */
-inline int paletteAt(float x, float y) {
-    float across = (toPlane(x, y).X - optionsLeft) / optionsWidth;
-    return itemAt(x, y) == paletteRow && across >= 0 && across < 1 ? (int)(across * paletteCount) : -1;
-}
-
 /** How far the marker covers a row, from 0 to 1. */
 inline float coverage(const View &view, int item) { return (float)scene::clamp(1 - fabs(view.marker - rowTop(item)) / rowHeight); }
 
@@ -76,7 +72,14 @@ inline float coverage(const View &view, int item) { return (float)scene::clamp(1
 inline float entrance(double age, int item) { return (float)scene::easeOut(scene::span(age, .1 + item * .025, .5 + item * .025)); }
 
 inline int optionCount(int item) { return item == paletteRow ? paletteCount : 2; }
-inline int activeOption(const View &view, int item) { return item == paletteRow ? (int)(palette - palettes) : view.on[item] ? 0 : 1; }
+inline int activeOption(const View &view, int item) { return item == paletteRow ? (int)(palette - palettes) : item == languageRow ? offer::russian() : !view.on[item]; }
+
+/** The palette or language under the pointer, or -1. */
+inline int optionAt(float x, float y) {
+    int item = itemAt(x, y);
+    float across = (toPlane(x, y).X - optionsLeft) / optionsWidth;
+    return (item == paletteRow || item == languageRow) && across >= 0 && across < 1 ? (int)(across * optionCount(item)) : -1;
+}
 
 inline void draw(Graphics &g, const View &view, double age) {
     using scene::rgba;
@@ -129,7 +132,7 @@ inline void draw(Graphics &g, const View &view, double age) {
     g.TranslateTransform(moonX - 598 * zoom, moonY - 176 * zoom);
     g.ScaleTransform(zoom, zoom);
     float passed = view.marker - firstRow;
-    passed -= groupGap * (float)scene::clamp((passed - paletteRow * rowHeight) / (rowHeight + groupGap));
+    passed -= groupGap * (float)scene::clamp((passed - languageRow * rowHeight) / (rowHeight + groupGap));
     scene::moon(g, 1.15 + std::min(age, .7), passed / rowHeight);
     g.Restore(screen);
     GraphicsPath shade;
@@ -155,13 +158,13 @@ inline void draw(Graphics &g, const View &view, double age) {
     g.FillRectangle(&line, 0.f, divider, 488 * open, 1.5f);
 
     const float marker = view.marker, reach = open * rowRight;
-    shard({{-38, marker + 9}, {reach + 8, marker + 5}, {reach - 14, marker + 45}, {-30, marker + 40}}, main);
-    shard({{rowLeft - 8, marker + 2}, {reach - 18, marker - 4}, {reach + 6, marker + 14}, {reach - 26, marker + 39}, {rowLeft + 4, marker + 36}}, white);
+    shard({{-38, marker + 9}, {reach + 8, marker + 5}, {reach - 14, marker + 42}, {-30, marker + 37}}, main);
+    shard({{rowLeft - 8, marker + 2}, {reach - 18, marker - 4}, {reach + 6, marker + 13}, {reach - 26, marker + 36}, {rowLeft + 4, marker + 33}}, white);
 
-    for (int item = 0; item <= paletteRow; item++) {
+    for (int item = 0; item < checkUpdate; item++) {
         bool covered = coverage(view, item) > .5f, off = item < toggles && !view.on[item];
         float shown = entrance(age, item), step = optionsWidth / optionCount(item);
-        float left = optionsLeft + activeOption(view, item) * step - (1 - shown) * 60, top = rowTop(item) + 6;
+        float left = optionsLeft + activeOption(view, item) * step - (1 - shown) * 60, top = rowTop(item) + 5;
         SolidBrush active(rgba(off ? covered ? palette->selectedOff : palette->off : covered ? palette->main : palette->accent, shown));
         shard({{left + 2, top}, {left + step + 1, top - 2}, {left + step - 2, top + 25}, {left - 1, top + 23}}, active);
     }
@@ -193,8 +196,8 @@ inline void write(TextWriter &text, const View &view, double age) {
         const bool covered = cover > .5f, dim = item == switchBuild && view.other.empty();
         const TextWriter::Style row = {20 + 4 * cover, 28, true, false, false, true};
         UINT32 color = covered ? dim ? palette->selectedOffText : palette->night : dim ? palette->offText : 0xffffff;
-        text.write(russian ? items[item].russian : items[item].english, row, slide + 8 * cover, top + 4, item <= paletteRow ? 360 : 480, 28, color, alpha);
-        if (item > paletteRow) {
+        text.write(russian ? items[item].russian : items[item].english, row, slide + 8 * cover, top + 3, item < checkUpdate ? 360 : 480, 28, color, alpha);
+        if (item >= checkUpdate) {
             continue;
         }
         const int options = optionCount(item), active = activeOption(view, item);
@@ -203,10 +206,12 @@ inline void write(TextWriter &text, const View &view, double age) {
             std::wstring name = index ? russian ? L"ВЫКЛ" : L"OFF" : russian ? L"ВКЛ" : L"ON";
             if (item == paletteRow) {
                 name.assign(palettes[index].word, palettes[index].word + strlen(palettes[index].word));
+            } else if (item == languageRow) {
+                name = index ? L"РУС" : L"ENG";
             }
             bool off = item < toggles && !view.on[item];
             UINT32 chosen = covered || off ? 0xffffff : palette->night;
-            text.write(name, option, optionsLeft + index * step + slide, top + 7, step, 21, index == active ? chosen : covered ? palette->selectedOffText : palette->offText, alpha);
+            text.write(name, option, optionsLeft + index * step + slide, top + 6, step, 21, index == active ? chosen : covered ? palette->selectedOffText : palette->offText, alpha);
         }
     }
 

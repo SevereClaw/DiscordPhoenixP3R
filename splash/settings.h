@@ -13,6 +13,12 @@ inline bool set(const std::wstring &root, const wchar_t *name, bool on) {
     return WritePrivateProfileStringW(L"mod", name, on ? L"1" : L"0", (root + L"settings.ini").c_str());
 }
 
+inline std::wstring text(const std::wstring &root, const wchar_t *name) {
+    wchar_t value[16];
+    GetPrivateProfileStringW(L"mod", name, L"", value, ARRAYSIZE(value), (root + L"settings.ini").c_str());
+    return value;
+}
+
 /** The option of the launcher in `options` wins over the menu. */
 inline std::wstring paletteName(const std::wstring &root, const std::wstring &options) {
     const std::wstring option = L" --palette ";
@@ -21,9 +27,7 @@ inline std::wstring paletteName(const std::wstring &root, const std::wstring &op
         at += option.size();
         return options.substr(at, options.find(L' ', at) - at);
     }
-    wchar_t name[16];
-    GetPrivateProfileStringW(L"mod", L"palette", L"", name, ARRAYSIZE(name), (root + L"settings.ini").c_str());
-    return name;
+    return text(root, L"palette");
 }
 
 /** Reads a small file that only holds ASCII. */
