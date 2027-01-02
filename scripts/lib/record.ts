@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { open, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 import type { PatchedProgram } from "../../src/desktop/archive.ts";
@@ -25,7 +25,8 @@ export interface ProgramRecord {
 
 const recordName = "p3r-record.json";
 const originalName = "p3r-original.bin";
-export const recordFiles = [recordName, originalName];
+const colorsName = "p3r-colors.bin";
+export const recordFiles = [recordName, originalName, colorsName];
 
 export async function readRecord(app: string) {
     const text = await readFile(join(app, recordName), "utf8").catch(() => undefined);
@@ -100,6 +101,17 @@ async function openFreed(path: string) {
     }
 }
 
+/** The colors of every palette as Discord holds them in its memory. The menu changes a running Discord with them. */
+function colorTables(colors: string) {
+    return Buffer.concat(
+        (Object.keys(palettes) as PaletteName[]).flatMap(name =>
+            [...recolor(colors, name).matchAll(/"#([0-9a-f]{8})"/gi)].map(([, color]) =>
+                Buffer.from(color, "hex").reverse()
+            )
+        )
+    );
+}
+
 /** Recolors a built app and its icons. Returns false if the app has no replaceable theme. */
 export async function applyPalette(app: string, palette: PaletteName) {
     const record = await readRecord(app);
@@ -107,6 +119,9 @@ export async function applyPalette(app: string, palette: PaletteName) {
         return false;
     }
     const { file, theme, pictures } = record;
+    if (theme) {
+        await writeFile(join(app, dirname(file), colorsName), colorTables(theme.colors));
+    }
     const artworks = new Map<PaletteName, Artwork>();
     if (pictures.length) {
         for (const name of Object.keys(palettes) as PaletteName[]) {

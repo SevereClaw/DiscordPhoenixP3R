@@ -9,7 +9,7 @@ A mod for the desktop version of Discord Phoenix with color themes in the style 
 ![The transition between pages: a star, glass shards, the hand of a clock and other shapes open the new page](docs/transition.gif)
 
 - **Persona 3 Reload theme.** Deep Dark Hour navy, menu blue and cyan accents. It replaces the Onyx theme. Light, Ash and Dark stay as they are.
-- **Three palettes.** Blue P3R, golden P4G and red P5R. They color Discord, the animations, the cards and the menu. Choose one in the menu or with `--palette`, then press **Restart** on the card that appears. Closing the window of Discord is not enough, because it keeps running in the tray. Nothing is downloaded again.
+- **Three palettes.** Blue P3R, golden P4G and red P5R. They color Discord, the animations, the cards and the menu. Choose one in the menu and Discord changes at once, or use `--palette`. If a part of Discord keeps the old colors, restart it from the menu. Nothing is downloaded again.
 - **Opening animation (Windows).** It plays while Discord loads and closes when the Discord window appears. Click it to skip it.
 - **Transitions between pages (Windows).** Another channel, server or tab opens in a new way each time: a slanted band, a moon, the hand of a clock, a star, strips, a slash, glass shards or comic dots. All eight play in random order before one comes again.
 - **Updates in the background.** Discord starts at once. Meanwhile the mod looks for new versions of Discord and of itself, downloads them and gets them ready for the next start. From one version of Discord to the next it downloads only the changes, about 30–55 MB instead of 250–370 MB. An update of the mod alone does not download Discord again.

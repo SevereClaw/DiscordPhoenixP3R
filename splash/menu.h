@@ -18,7 +18,7 @@ const Item items[] = {
     {L"update-notice", L"--no-update-notice", L"Предлагать обновления", L"Offer updates", L"Карточка, когда обновление скачано. Без неё оно включится при следующем запуске.", L"A card when an update is ready. Without it the update waits for the next start."},
     {L"theme", L"--no-theme-pin", L"Тема Persona", L"Persona theme", L"Если выключить, Discord возьмёт тему из своих настроек. Сработает после перезапуска.",
      L"Without it Discord uses the theme from its own settings. Applies after a restart."},
-    {L"palette", L"--palette", L"Палитра", L"Palette", L"P3R, P4G или P5R. Discord перекрасится после перезапуска.", L"P3R, P4G or P5R. Discord changes after a restart."},
+    {L"palette", L"--palette", L"Палитра", L"Palette", L"Меняет цвета сразу. Если что-то в Discord осталось прежним, перезапустите его.", L"Changes the colors at once. Restart Discord if a part of it keeps the old ones."},
     {L"language", nullptr, L"Язык", L"Language", L"Язык меню и карточек мода. У Discord свой язык, он меняется в его настройках.",
      L"The language of the menu and the cards of the mod. Discord has its own in its settings."},
     {nullptr, nullptr, L"Проверить обновления", L"Check for updates", L"Ищет и скачивает новые версии Discord и мода.", L"Looks for new versions of Discord and the mod, and downloads them."},

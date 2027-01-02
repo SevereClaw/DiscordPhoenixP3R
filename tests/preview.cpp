@@ -2,9 +2,34 @@
 // Checks the shader of the transition and draws example notifications, the opening animation and the menu, to look at them without Discord.
 #include "../splash/menu.h"
 #include "../splash/notices.h"
+#include "../splash/recolor.h"
 #include "../splash/transition.h"
 
 const float scale = 2;
+
+/** Stands for the colors in Discord's memory. */
+UINT32 colorTable[700] = {1};
+
+/** Changes the table from each palette to each other one. */
+bool canRecolor() {
+    const int length = ARRAYSIZE(colorTable);
+    std::string tables;
+    for (UINT32 index = 0; index < length * paletteCount; index++) {
+        UINT32 color = index * 2654435761u;
+        tables.append((const char *)&color, 4);
+    }
+    auto holds = [&](int index) { return !memcmp(colorTable, tables.data() + index * sizeof(colorTable), sizeof(colorTable)); };
+    if (recolor::apply(GetCurrentProcess(), tables, 1)) {
+        return false;
+    }
+    memcpy(colorTable, tables.data(), sizeof(colorTable));
+    for (int wanted : {1, 2, 2, 0}) {
+        if (!recolor::apply(GetCurrentProcess(), tables, wanted) || !holds(wanted)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 /** Draws onto `sheet` in the same way as a window of the mod. */
 template <class Draw, class Write> void paint(Gdiplus::Graphics &sheet, TextWriter &writer, int top, SIZE area, Draw draw, Write write) {
@@ -61,6 +86,9 @@ int wmain(int count, wchar_t **arguments) {
     Toast message = parseToast(L"<toast><text>Fumika</text><text>Fumika начинает звонок.</text></toast>"), chat = parseToast(L"<toast><text>Fumika</text><text>Привет</text></toast>");
     if (Toast call = parseToast(examples[3]); !notice::repeats(message, call) || notice::repeats(chat, call) || notice::repeats(call, message)) {
         return 4;
+    }
+    if (!canRecolor()) {
+        return 5;
     }
     TextWriter writer;
     Gdiplus::Bitmap page((INT)(notice::width * scale), (INT)((5 * 152 + scene::height / 2) * scale), PixelFormat32bppPARGB);
