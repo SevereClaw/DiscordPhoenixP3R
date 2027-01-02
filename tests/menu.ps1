@@ -50,6 +50,11 @@ Wait-Until "Enter chooses the next palette" { (Get-Content settings.ini -Raw) -m
 Press $left
 Press $left
 Wait-Until "Left goes back around" { (Get-Content settings.ini -Raw) -match "palette=p5r" }
+Press $down
+Press $enter
+Wait-Until "Enter changes the language" { (Get-Content settings.ini -Raw) -match "language=ru" }
+Press $left
+Wait-Until "Left changes it back" { (Get-Content settings.ini -Raw) -match "language=en" }
 1..4 | ForEach-Object { Press $down }
 Press $enter
 Wait-Until "the menu writes a report" { (Test-Path report.txt) -and (Get-Content report.txt -Raw) -match '"2.0-b"' }

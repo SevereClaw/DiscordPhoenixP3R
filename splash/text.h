@@ -9,7 +9,7 @@ class TextWriter {
   public:
     struct Style {
         float size, lineHeight;
-        bool bold, wrap, centered;
+        bool bold, wrap, centered, heavy = false;
     };
 
     TextWriter() {
@@ -48,18 +48,29 @@ class TextWriter {
             return;
         }
         target->BeginDraw();
-        D2D1_MATRIX_3X2_F transform = {};
-        transform._11 = transform._22 = scale;
-        target->SetTransform(&transform);
+        this->scale = scale;
+        place({1, 0, 0, 1, 0, 0});
         target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         write(*this);
         target->EndDraw();
     }
 
-    void write(const std::wstring &text, const Style &style, float x, float y, float width, float height, UINT32 color) {
+    /** Puts the following text onto a leaning plane. */
+    void place(const float (&plane)[6]) {
+        D2D1_MATRIX_3X2_F transform = {};
+        transform._11 = plane[0] * scale;
+        transform._12 = plane[1] * scale;
+        transform._21 = plane[2] * scale;
+        transform._22 = plane[3] * scale;
+        transform._31 = plane[4] * scale;
+        transform._32 = plane[5] * scale;
+        target->SetTransform(&transform);
+    }
+
+    void write(const std::wstring &text, const Style &style, float x, float y, float width, float height, UINT32 color, float alpha = 1) {
         IDWriteTextLayout *layout = create(text, style, width, height);
         ID2D1SolidColorBrush *brush = nullptr;
-        D2D1_COLOR_F paint = {(color >> 16 & 255) / 255.f, (color >> 8 & 255) / 255.f, (color & 255) / 255.f, 1};
+        D2D1_COLOR_F paint = {(color >> 16 & 255) / 255.f, (color >> 8 & 255) / 255.f, (color & 255) / 255.f, alpha};
         if (layout && SUCCEEDED(target->CreateSolidColorBrush(&paint, nullptr, &brush))) {
             const int clipped = 2, colorFonts = 4;
             target->DrawTextLayout({x, y}, layout, brush, (D2D1_DRAW_TEXT_OPTIONS)(clipped | colorFonts));
@@ -72,12 +83,13 @@ class TextWriter {
     ID2D1Factory *drawing = nullptr;
     IDWriteFactory *writing = nullptr;
     ID2D1DCRenderTarget *target = nullptr;
+    float scale = 1;
 
     IDWriteTextLayout *create(const std::wstring &text, const Style &style, float width, float height) {
         IDWriteTextFormat *format = nullptr;
         IDWriteInlineObject *ellipsis = nullptr;
         IDWriteTextLayout *layout = nullptr;
-        if (writing && SUCCEEDED(writing->CreateTextFormat(L"Segoe UI", nullptr, style.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+        if (writing && SUCCEEDED(writing->CreateTextFormat(L"Segoe UI", nullptr, style.heavy ? DWRITE_FONT_WEIGHT_BLACK : style.bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
                                                            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, style.size, L"", &format))) {
             format->SetWordWrapping(style.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
             // Emoji come from another font, which must not move the lines.

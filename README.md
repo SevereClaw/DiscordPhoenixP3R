@@ -15,7 +15,7 @@ A mod for the desktop version of Discord Phoenix with color themes in the style 
 - **Updates in the background.** Discord starts at once. Meanwhile the mod looks for new versions of Discord and of itself, downloads them and gets them ready for the next start. From one version of Discord to the next it downloads only the changes, about 30–55 MB instead of 250–370 MB. An update of the mod alone does not download Discord again.
 - **Builds do not expire.** Discord stops its test builds after 14 days and shows a warning a week before. The mod turns this off.
 - **Notifications in the style of the game (Windows).** Messages and calls appear as slanted cards. A click opens the chat, as usual. They replace the pop-ups of Windows and stay in its notification center.
-- **A menu for the mod (Windows).** Switch the animations, cards, theme and palette, download Discord again, go back to its previous build, or write a bug report. Open it with the icon in the tray or with Ctrl+Alt+P in Discord.
+- **A menu for the mod (Windows).** Switch the animations, cards, theme, palette and language, download Discord again, go back to its previous build, or write a bug report. Open it with the icon in the tray or with Ctrl+Alt+P in Discord.
 - **Bright buttons.** The main buttons of the theme look like the menus of the games.
 - **Offers a restart (Windows).** When an update is ready, a card appears. **Restart** opens the new version. **Later** leaves it for the next start.
 - **Redrawn icons in Discord.** The buttons of a call, the channels, the menus and about 700 other icons get sharp edges and the lean of the cards.
