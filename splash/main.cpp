@@ -2,7 +2,7 @@
 // Plays the opening animation until a window of a program inside BUILDS_DIRECTORY appears.
 // Then stays until that program ends, and plays a transition whenever it opens another page.
 // Now and then it lets the launcher update in the background, which starts this program with --ready to offer a restart.
-// --recolor offers it for a new palette.
+// --recolor offers it for a new palette that a running Discord could not take.
 // --menu shows the menu of the mod, which a click on the icon in the tray or Ctrl+Alt+P opens.
 // --unthemed only tells the user that the theme could not be applied.
 #include "icon.h"
@@ -11,6 +11,7 @@
 #include "offer.h"
 #include "overlay.h"
 #include "page.h"
+#include "recolor.h"
 #include "settings.h"
 #include "transition.h"
 #include <memory>
@@ -358,6 +359,8 @@ class MenuAccess {
         placed = now();
     }
 
+    void refresh() { placed = -10; }
+
     void listen(bool wanted) {
         if (wanted != listening) {
             listening = wanted;
@@ -385,6 +388,14 @@ void openMenu() {
     }
 }
 
+/** Gives the shortcuts the icon of the palette. */
+void applyIcon() {
+    std::wstring icon = writeIcon(instance, root);
+    if (!icon.empty()) {
+        updateShortcuts(root, icon);
+    }
+}
+
 void watchDiscord(HWND control) {
     HANDLE process = nullptr;
     HWND known = nullptr;
@@ -393,6 +404,17 @@ void watchDiscord(HWND control) {
     MenuAccess access(control);
     auto applySettings = [&] {
         offer::chooseLanguage(settings::text(root, L"language"));
+        access.refresh();
+        const Palette *before = palette;
+        choosePalette(settings::paletteName(root, options));
+        if (palette != before) {
+            // Its shader holds the old colors.
+            watcher.reset();
+            if (HWND window = findDiscord()) {
+                setWindowIcon(instance, window);
+            }
+            applyIcon();
+        }
         bool watch = transitions && settings::isOn(root, L"transitions"), show = cards && settings::isOn(root, L"cards");
         if (watch != !!watcher) {
             watcher.reset(watch ? new Watcher : nullptr);
@@ -486,6 +508,35 @@ bool discordRuns() {
         CloseHandle(process);
     }
     return !processes.empty();
+}
+
+/** Changes the colors of a running Discord. Returns false if it needs a restart for that. */
+bool recolorDiscord() {
+    bool done = false;
+    for (HANDLE process : discordProcesses()) {
+        wchar_t program[MAX_PATH];
+        DWORD length = MAX_PATH;
+        std::string tables = QueryFullProcessImageNameW(process, 0, program, &length) ? recolor::readTables(program) : "";
+        HANDLE opened = tables.empty() ? nullptr : OpenProcess(recolor::access, FALSE, GetProcessId(process));
+        if (opened) {
+            done |= recolor::apply(opened, tables, (int)(palette - palettes));
+            CloseHandle(opened);
+        }
+        CloseHandle(process);
+    }
+    if (done) {
+        // A new size makes Discord draw everything again.
+        EnumWindows(
+            [](HWND window, LPARAM) -> BOOL {
+                RECT client;
+                if (isDiscord(window) && !IsIconic(window) && GetClientRect(window, &client)) {
+                    PostMessageW(window, WM_SIZE, IsZoomed(window) ? SIZE_MAXIMIZED : SIZE_RESTORED, MAKELPARAM(client.right, client.bottom));
+                }
+                return TRUE;
+            },
+            0);
+    }
+    return done;
 }
 
 /** Closing its window only hides Discord, so this ends it like Windows does when it shuts down. */
@@ -681,7 +732,11 @@ int showMenu() {
                 return;
             }
             palette = &next;
+            if (recolorDiscord() || !discordRuns()) {
+                shown = palette;
+            }
             clear();
+            tellPlayers();
             return;
         }
         if (item == languageRow) {
@@ -922,10 +977,8 @@ int WINAPI wWinMain(HINSTANCE handleOfInstance, HINSTANCE, PWSTR, int) {
         timeEndPeriod(1);
     }
     if (!quitting) {
-        std::wstring icon = writeIcon(instance, root);
-        if (!icon.empty() && SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
-            updateShortcuts(root, icon);
-        }
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        applyIcon();
         watchDiscord(control);
     }
     return 0;

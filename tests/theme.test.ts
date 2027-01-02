@@ -141,6 +141,12 @@ test("changes the palette of a built app and back, and restores the original", a
             assert.deepEqual(new Uint8Array(await readFile(join(staging, "Discord.exe"))), original);
         }
 
+        const tables = await readFile(join(app, "p3r-colors.bin"));
+        const count = Object.keys(colors).length;
+        assert.equal(tables.length, names.length * count * 4);
+        assert.equal(tables.readUInt32LE(0), 0x030d33ff);
+        assert.equal(tables.readUInt32LE(names.indexOf("p5r") * count * 4), 0x120406ff);
+
         await writeFile(path, new Uint8Array(bytes.length));
         await assert.rejects(applyPalette(app, "p5r"), /not at its place/);
         await assert.rejects(restore(), /was changed/);
