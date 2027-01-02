@@ -409,8 +409,13 @@ void watchDiscord(HWND control) {
             if (HWND window = findDiscord()) {
                 DWORD id;
                 GetWindowThreadProcessId(window, &id);
-                process = OpenProcess(SYNCHRONIZE, FALSE, id);
+                process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
                 setWindowIcon(instance, window);
+                wchar_t program[MAX_PATH];
+                DWORD length = MAX_PATH;
+                if (QueryFullProcessImageNameW(process, 0, program, &length)) {
+                    refreshProgramIcon(program);
+                }
             }
             if (!process && now() - searching > searchTimeout) {
                 return;
@@ -438,6 +443,10 @@ void watchDiscord(HWND control) {
         HWND window = GetForegroundWindow();
         int rest = 250;
         bool front = process && window && (window == known || isDiscord(window));
+        if (front && window != known) {
+            // The first window only shows that Discord loads.
+            setWindowIcon(instance, window);
+        }
         known = front ? window : nullptr;
         access.show(process);
         access.listen(front);

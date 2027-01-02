@@ -28,8 +28,20 @@ $enter = 0x0d; $down = 0x28; $left = 0x25; $escape = 0x1b; $click = 0x202; $tray
 New-Item builds\1.0-a, builds\2.0-b -ItemType Directory -Force | Out-Null
 '{ "current": { "version": "2.0", "mod": "b", "directory": "2.0-b" }, "previous": { "version": "1.0", "mod": "a", "directory": "1.0-a" } }' |
     Set-Content state.json
+# Windows chooses the name when the user pins the window of Discord.
+$pinned = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+New-Item $pinned -ItemType Directory -Force | Out-Null
+$shell = New-Object -ComObject WScript.Shell
+$link = $shell.CreateShortcut("$pinned\Discord Development.lnk")
+$link.TargetPath = "$pwd\builds\2.0-b\DiscordDevelopment.exe"
+$link.Save()
+$other = $shell.CreateShortcut("$pinned\Other.lnk")
+$other.TargetPath = "$env:WINDIR\notepad.exe"
+$other.Save()
 $player = Start-Process (Get-Item runtime\splash-*.exe) "`"$pwd\builds`" --no-splash" -PassThru
 Wait-Until "the player runs" { (Find "DiscordP3RSplash") -ne 0 }
+Wait-Until "a pinned Discord gets the icon of the palette" { $shell.CreateShortcut("$pinned\Discord Development.lnk").IconLocation -match "icon-p3r\.ico" }
+if ($shell.CreateShortcut("$pinned\Other.lnk").IconLocation -match "icon-p3r") { throw "Failed: other shortcuts keep their icon" }
 [Window]::PostMessageW((Find "DiscordP3RSplash"), $tray, 0, $click) | Out-Null
 Wait-Until "a click in the tray opens the menu" { (Find "DiscordP3RMenu") -ne 0 }
 Start-Sleep 1
