@@ -27,35 +27,74 @@ inline std::wstring writeIcon(HINSTANCE instance, const std::wstring &root) {
     return complete && written == size ? path : L"";
 }
 
-/** Updates of the mod do not replace shortcuts, so this changes those that start a program in `root`. */
+/** Gives the shortcut `path` the icon if it starts Discord or the launcher in `root`. Returns whether it changed. */
+inline bool updateShortcut(const std::wstring &path, const std::wstring &root, const std::wstring &icon) {
+    IShellLinkW *link = nullptr;
+    IPersistFile *file = nullptr;
+    wchar_t target[MAX_PATH] = L"", current[MAX_PATH] = L"";
+    int index = 0;
+    auto startsWith = [&](const std::wstring &start) { return !_wcsnicmp(target, start.c_str(), start.size()); };
+    bool changed = SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void **)&link)) &&
+                   SUCCEEDED(link->QueryInterface(IID_IPersistFile, (void **)&file)) && SUCCEEDED(file->Load(path.c_str(), STGM_READWRITE)) &&
+                   SUCCEEDED(link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH)) && (startsWith(root + L"Discord P3R.exe") || startsWith(root + L"builds\\")) &&
+                   SUCCEEDED(link->GetIconLocation(current, MAX_PATH, &index)) && _wcsicmp(current, icon.c_str()) &&
+                   SUCCEEDED(link->SetIconLocation(icon.c_str(), 0)) && SUCCEEDED(file->Save(nullptr, TRUE));
+    if (changed) {
+        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, path.c_str(), nullptr);
+    }
+    if (file) {
+        file->Release();
+    }
+    if (link) {
+        link->Release();
+    }
+    return changed;
+}
+
+inline bool updateShortcutsIn(const std::wstring &folder, bool deep, const std::wstring &root, const std::wstring &icon) {
+    WIN32_FIND_DATAW entry;
+    HANDLE search = FindFirstFileW((folder + L"\\*").c_str(), &entry);
+    bool changed = false;
+    for (BOOL found = search != INVALID_HANDLE_VALUE; found; found = FindNextFileW(search, &entry)) {
+        std::wstring name = entry.cFileName, path = folder + L"\\" + name;
+        if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            changed |= deep && name != L"." && name != L".." && updateShortcutsIn(path, true, root, icon);
+        } else if (name.size() > 4 && !_wcsicmp(name.c_str() + name.size() - 4, L".lnk")) {
+            changed |= updateShortcut(path, root, icon);
+        }
+    }
+    if (search != INVALID_HANDLE_VALUE) {
+        FindClose(search);
+    }
+    return changed;
+}
+
+/** Updates of the mod do not replace shortcuts. A pinned window has one with a name that Windows chose. */
 inline void updateShortcuts(const std::wstring &root, const std::wstring &icon) {
-    PWSTR folder;
-    const std::pair<const KNOWNFOLDERID &, const wchar_t *> places[] = {
-        {FOLDERID_Desktop, L""}, {FOLDERID_Programs, L""}, {FOLDERID_RoamingAppData, L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar"}};
-    for (auto &[id, subfolder] : places) {
-        if (FAILED(SHGetKnownFolderPath(id, 0, nullptr, &folder))) {
-            continue;
+    const struct {
+        const KNOWNFOLDERID &id;
+        const wchar_t *subfolder;
+        bool deep;
+    } places[] = {{FOLDERID_Desktop, L"", false}, {FOLDERID_Programs, L"", false}, {FOLDERID_RoamingAppData, L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned", true}};
+    bool changed = false;
+    for (auto &[id, subfolder, deep] : places) {
+        PWSTR folder = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &folder))) {
+            changed |= updateShortcutsIn(std::wstring(folder) + subfolder, deep, root, icon);
         }
-        std::wstring path = std::wstring(folder) + subfolder + L"\\Discord P3R.lnk";
         CoTaskMemFree(folder);
-        IShellLinkW *link = nullptr;
-        IPersistFile *file = nullptr;
-        wchar_t target[MAX_PATH] = L"", current[MAX_PATH] = L"";
-        int index = 0;
-        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void **)&link)) &&
-            SUCCEEDED(link->QueryInterface(IID_IPersistFile, (void **)&file)) && SUCCEEDED(file->Load(path.c_str(), STGM_READWRITE)) &&
-            SUCCEEDED(link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH)) && !_wcsnicmp(target, root.c_str(), root.size()) &&
-            SUCCEEDED(link->GetIconLocation(current, MAX_PATH, &index)) && _wcsicmp(current, icon.c_str())) {
-            link->SetIconLocation(icon.c_str(), 0);
-            file->Save(nullptr, TRUE);
-            SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, path.c_str(), nullptr);
-        }
-        if (file) {
-            file->Release();
-        }
-        if (link) {
-            link->Release();
-        }
+    }
+    if (changed) {
+        // The taskbar keeps the old icon of a pinned shortcut without this.
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    }
+}
+
+/** A palette changes the icon inside the program, but Windows remembers the old one by its path. */
+inline void refreshProgramIcon(const wchar_t *program) {
+    int index = Shell_GetCachedImageIndexW(program, 0, 0);
+    if (index >= 0) {
+        SHUpdateImageW(program, 0, 0, index);
     }
 }
 
