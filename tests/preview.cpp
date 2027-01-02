@@ -100,7 +100,7 @@ int wmain(int count, wchar_t **arguments) {
         Gdiplus::Bitmap menuPage(area.cx, area.cy, PixelFormat32bppPARGB);
         Gdiplus::Graphics menuSheet(&menuPage);
         menuSheet.Clear(Gdiplus::Color(32, 32, 32));
-        paint(menuSheet, writer, 0, area, [&](Gdiplus::Graphics &g) { menu::draw(g, view, 2); }, [&](TextWriter &text) { menu::write(text, view); });
+        paint(menuSheet, writer, 0, area, [&](Gdiplus::Graphics &g) { menu::draw(g, view, 2); }, [&](TextWriter &text) { menu::write(text, view, 2); });
         if (!save(menuPage, arguments[index])) {
             return 1;
         }

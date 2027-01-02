@@ -2,6 +2,7 @@
 #pragma once
 #include "offer.h"
 #include "text.h"
+#include <algorithm>
 
 namespace menu {
 using namespace Gdiplus;
@@ -26,8 +27,13 @@ const Item items[] = {
 };
 enum : int { closeButton = -2, none = -1, toggles = 5, paletteRow = 5, checkUpdate, download, switchBuild, report, restartDiscord, count };
 
-const float width = 820, height = 555, rowHeight = 35, lean = .16f;
-const double introLength = .5, textDelay = .22;
+const float width = 1020, height = 640, rowHeight = 37, firstRow = 88, groupGap = 20;
+const double introLength = .8;
+
+// The text and the rows lie on a plane that leans left on its way down and rises to the right.
+const float originX = 150, originY = 74, lean = .17f, rise = .07f;
+const float optionsLeft = 372, optionsWidth = 116, rowLeft = -45, rowRight = 500;
+const float closeX = 940, closeY = 60, moonX = 835, moonY = 215, moonRadius = 160;
 
 struct View {
     int selected = 0, armed = none;
@@ -36,118 +42,173 @@ struct View {
     std::wstring versions, other, status;
 };
 
-/** The left edge of everything leans to the left on its way down. */
-inline float edgeAt(float y) { return 92 - lean * y; }
-inline float rowTop(int item) { return 112 + item * rowHeight + (item >= checkUpdate ? 14 : 0); }
-inline bool isHandle(float x, float y) { return y < 100 && x < width - 70; }
+inline float rowTop(int item) { return firstRow + item * rowHeight + (item >= checkUpdate ? groupGap : 0); }
+inline bool isHandle(float x, float y) { return y < 110 && x < closeX - 30; }
+
+inline PointF toPlane(float x, float y) {
+    float down = (y - originY + rise * (x - originX)) / (1 - rise * lean);
+    return {x - originX + lean * down, down};
+}
 
 inline int itemAt(float x, float y) {
-    if (x > width - 62 && x < width - 18 && y > 14 && y < 54) {
+    if (fabsf(x - closeX) < 22 && fabsf(y - closeY) < 20) {
         return closeButton;
     }
+    PointF point = toPlane(x, y);
     for (int item = 0; item < count; item++) {
-        float left = edgeAt(y);
-        if (y >= rowTop(item) && y < rowTop(item) + rowHeight && x > left && x < left + 440) {
+        if (point.Y >= rowTop(item) && point.Y < rowTop(item) + rowHeight && point.X > rowLeft && point.X < rowRight) {
             return item;
         }
     }
     return none;
 }
 
+/** The palette under the pointer, or -1. */
+inline int paletteAt(float x, float y) {
+    float across = (toPlane(x, y).X - optionsLeft) / optionsWidth;
+    return itemAt(x, y) == paletteRow && across >= 0 && across < 1 ? (int)(across * paletteCount) : -1;
+}
+
+/** How far the marker covers a row, from 0 to 1. */
+inline float coverage(const View &view, int item) { return (float)scene::clamp(1 - fabs(view.marker - rowTop(item)) / rowHeight); }
+
+/** The rows slide in one after another. */
+inline float entrance(double age, int item) { return (float)scene::easeOut(scene::span(age, .1 + item * .025, .5 + item * .025)); }
+
+inline int optionCount(int item) { return item == paletteRow ? paletteCount : 2; }
+inline int activeOption(const View &view, int item) { return item == paletteRow ? (int)(palette - palettes) : view.on[item] ? 0 : 1; }
+
 inline void draw(Graphics &g, const View &view, double age) {
     using scene::rgba;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
-    float open = (float)scene::easeOut(scene::clamp(age / introLength));
-    auto slab = [&](float left, float right, float top, float bottom, const Brush &brush) {
-        // `left` and `right` belong to the height 0.
-        PointF points[] = {{left - lean * top, top}, {right - lean * top, top}, {right - lean * bottom, bottom}, {left - lean * bottom, bottom}};
-        g.FillPolygon(&brush, points, 4);
-    };
+    const float open = (float)scene::easeOut(scene::span(age, 0, .45));
+    const Matrix plane(1, -rise, -lean, 1, originX, originY);
+    auto shard = [&](std::initializer_list<PointF> points, const Brush &brush) { g.FillPolygon(&brush, points.begin(), (INT)points.size()); };
+    SolidBrush main(rgba(palette->main)), accent(rgba(palette->accent)), white(rgba(0xffffff));
 
-    const float right = width - 8, reach = 94 + (right - 94) * open;
-    SolidBrush blue(rgba(palette->main, .92)), cyan(rgba(palette->accent)), white(rgba(0xffffff));
-    slab(84, reach + 6, 18, height - 2, blue);
-    LinearGradientBrush sky(PointF(0, 0), PointF(width, height), rgba(palette->night), rgba(palette->sky));
-    const float top = 8, bottom = height - 14;
-    const PointF outline[] = {{94 - lean * top, top}, {reach - lean * top, top}, {reach - lean * bottom, bottom}, {94 - lean * bottom, bottom}};
-    g.FillPolygon(&sky, outline, 4);
+    GraphicsState screen = g.Save();
+    g.MultiplyTransform(&plane);
+    // Loose shards behind the panel.
+    shard({{-52, -2}, {300 * open, -44}, {860 * open, 60}, {790 * open, 586}, {-20, 556}}, main);
+    shard({{-46, 120}, {-30, -36}, {200 * open, -36}, {-28, 548}, {-50, 552}}, white);
+    shard({{500 * open, 540}, {846 * open, 470}, {822 * open, 590}}, accent);
+    const PointF outline[] = {{-36, -30}, {830 * open, 14}, {808 * open, 568}, {-36, 536}};
+    GraphicsPath panel;
+    panel.AddPolygon(outline, 4);
+    LinearGradientBrush sky(PointF(60, 120), PointF(860, 500), rgba(palette->night), rgba(palette->sky));
+    sky.SetWrapMode(WrapModeTileFlipXY);
+    g.FillPath(&sky, &panel);
 
-    GraphicsPath shape;
-    shape.AddPolygon(outline, 4);
-    GraphicsState state = g.Save();
-    g.SetClip(&shape);
-    // Water and light behind the moon.
-    SolidBrush deep(rgba(palette->deep, .4)), light(rgba(palette->accent, .14)), thin(rgba(0xffffff, .25));
-    slab(610, 780, 0, height, deep);
-    slab(700, 735, 0, height, light);
-    slab(742, 746, 0, height, thin);
-    GraphicsState still = g.Save();
-    g.TranslateTransform(238, 14);
-    g.ScaleTransform(.7f, .7f);
-    scene::moon(g, 1.6);
-    g.Restore(still);
-    for (int index = 0; index < 16; index++) {
-        float size = 2 + (float)fmod(index * 1.7, 5), x = 560 + (float)fmod(index * 73.3, 230), y = 20 + (float)fmod(index * 131.7, 225);
-        Pen bubble(rgba(palette->pale, .35), 1.4f);
-        g.DrawEllipse(&bubble, x, y, size * 2, size * 2);
-    }
-    slab(94, 106, 0, height, cyan);
-
-    // The marker behind the selected row.
-    float marker = view.marker;
-    slab(100, 100 + 446 * open, marker + 5, marker + rowHeight + 2, blue);
-    slab(94, 94 + 446 * open, marker + 1, marker + rowHeight - 3, white);
-    SolidBrush line(rgba(palette->light, .5));
-    float divider = rowTop(checkUpdate) - 9;
-    slab(120, 530, divider, divider + 1.5f, line);
-
-    if (age > textDelay) {
-        for (int item = 0; item < toggles; item++) {
-            bool selected = item == view.selected;
-            float y = rowTop(item) + 9, left = 470, half = 26;
-            SolidBrush track(selected ? rgba(view.on[item] ? palette->main : palette->selectedOff) : rgba(view.on[item] ? palette->accent : palette->off));
-            slab(left, left + half * 2, y, y + 18, track);
-            SolidBrush knob(rgba(view.on[item] ? 0xffffff : selected ? 0xffffff : palette->offKnob));
-            slab(left + 3 + (view.on[item] ? half - 3 : 0), left + half + (view.on[item] ? half - 3 : 0), y + 3, y + 15, knob);
-        }
-        SolidBrush arrow(view.selected == paletteRow ? rgba(palette->night) : rgba(palette->accent));
-        float middle = rowTop(paletteRow) + rowHeight / 2, side = edgeAt(middle);
-        for (float direction : {-1.f, 1.f}) {
-            float tip = side + 394 + direction * 34;
-            PointF points[] = {{tip, middle}, {tip - direction * 7, middle - 6}, {tip - direction * 7, middle + 6}};
-            g.FillPolygon(&arrow, points, 3);
+    GraphicsState unclipped = g.Save();
+    g.SetClip(&panel);
+    SolidBrush deep(rgba(palette->deep, .45)), light(rgba(palette->accent, .1)), night(rgba(palette->night, .55)), dot(rgba(palette->accent, .4));
+    shard({{470, -60}, {690, -60}, {900, 600}, {560, 600}}, deep);
+    shard({{610, -60}, {660, -60}, {620, 600}, {470, 600}}, light);
+    // A halftone grows towards the lower right corner.
+    for (int row = 0; row < 20; row++) {
+        for (int column = 0; column < 40; column++) {
+            float x = 830 - column * 14.f - row % 2 * 7, y = 566 - row * 12.f, size = 5.6f - column * .15f - row * .24f;
+            if (size > .6f) {
+                g.FillEllipse(&dot, x - size, y - size, size * 2, size * 2);
+            }
         }
     }
-    double flash = 1 - scene::span(age, .1, introLength);
-    if (flash > 0) {
-        SolidBrush bright(rgba(0xffffff, flash * .7));
-        g.FillPath(&bright, &shape);
+    g.Restore(unclipped);
+    g.Restore(screen);
+
+    // The moon breaks out of the panel. Its hour hand points at the selected row.
+    screen = g.Save();
+    panel.Transform(&plane);
+    const float radius = moonRadius * (float)scene::easeOut(scene::span(age, .1, .6)) + .1f, zoom = radius / 92;
+    const RectF face(moonX - radius, moonY - radius, radius * 2, radius * 2);
+    GraphicsPath disc;
+    disc.AddEllipse(face);
+    g.SetClip(&panel);
+    g.SetClip(&disc, CombineModeUnion);
+    g.TranslateTransform(moonX - 598 * zoom, moonY - 176 * zoom);
+    g.ScaleTransform(zoom, zoom);
+    float passed = view.marker - firstRow;
+    passed -= groupGap * (float)scene::clamp((passed - paletteRow * rowHeight) / (rowHeight + groupGap));
+    scene::moon(g, 1.15 + std::min(age, .7), passed / rowHeight);
+    g.Restore(screen);
+    GraphicsPath shade;
+    shade.AddEllipse(face);
+    shade.AddEllipse(moonX - radius * .98f, moonY - radius * .98f, radius * 1.72f, radius * 1.72f);
+    SolidBrush dusk(rgba(palette->main, .3));
+    g.FillPath(&dusk, &shade);
+    Pen rim(rgba(0xffffff), 3);
+    g.DrawEllipse(&rim, face);
+
+    screen = g.Save();
+    Matrix flatten(1, scene::slope - rise, 0, 1, 0, -(scene::slope - rise) * originX);
+    g.MultiplyTransform(&flatten);
+    scene::word(g, palette->word, originX + 4, originY + 5, 7.6f, 1.6f, rgba(palette->main), age, 0);
+    scene::word(g, palette->word, originX, originY, 7.6f, 1.6f, rgba(0xffffff), age, .05);
+    g.Restore(screen);
+
+    screen = g.Save();
+    g.MultiplyTransform(&plane);
+    shard({{520, 374}, {814 * open, 363}, {811 * open, 480}, {506, 486}}, night);
+    SolidBrush line(rgba(palette->light, .4 * open));
+    const float divider = rowTop(checkUpdate) - groupGap / 2;
+    g.FillRectangle(&line, 0.f, divider, 488 * open, 1.5f);
+
+    const float marker = view.marker, reach = open * rowRight;
+    shard({{-38, marker + 9}, {reach + 8, marker + 5}, {reach - 14, marker + 45}, {-30, marker + 40}}, main);
+    shard({{rowLeft - 8, marker + 2}, {reach - 18, marker - 4}, {reach + 6, marker + 14}, {reach - 26, marker + 39}, {rowLeft + 4, marker + 36}}, white);
+
+    for (int item = 0; item <= paletteRow; item++) {
+        bool covered = coverage(view, item) > .5f, off = item < toggles && !view.on[item];
+        float shown = entrance(age, item), step = optionsWidth / optionCount(item);
+        float left = optionsLeft + activeOption(view, item) * step - (1 - shown) * 60, top = rowTop(item) + 6;
+        SolidBrush active(rgba(off ? covered ? palette->selectedOff : palette->off : covered ? palette->main : palette->accent, shown));
+        shard({{left + 2, top}, {left + step + 1, top - 2}, {left + step - 2, top + 25}, {left - 1, top + 23}}, active);
     }
-    g.Restore(state);
-    Pen edge(rgba(0xffffff), 3);
-    edge.SetLineJoin(LineJoinMiter);
-    g.DrawPolygon(&edge, outline, 4);
-    Pen cross(rgba(view.closeHovered ? 0xffffff : palette->light), 3);
-    g.DrawLine(&cross, width - 48, 26.f, width - 34, 40.f);
-    g.DrawLine(&cross, width - 34, 26.f, width - 48, 40.f);
+    if (!view.status.empty()) {
+        shard({{512, 490}, {816, 484}, {808, 556}, {520, 552}}, main);
+        shard({{506, 484}, {810, 478}, {802, 548}, {514, 546}}, white);
+    }
+    g.Restore(screen);
+
+    if (view.closeHovered) {
+        shard({{closeX - 20, closeY - 15}, {closeX + 23, closeY - 19}, {closeX + 18, closeY + 16}, {closeX - 24, closeY + 18}}, white);
+    }
+    Pen cross(rgba(view.closeHovered ? palette->night : 0xffffff, scene::span(age, .3, .5)), 4);
+    g.DrawLine(&cross, closeX - 8, closeY - 8, closeX + 8, closeY + 8);
+    g.DrawLine(&cross, closeX + 8, closeY - 8, closeX - 8, closeY + 8);
 }
 
-inline void write(TextWriter &text, const View &view) {
-    const TextWriter::Style heading = {38, 46, true, false, false}, small = {14, 19, false, false, false}, row = {18, 26, true, false, false}, hint = {15, 21, false, true, false},
-                            strong = {15, 21, true, true, false};
-    bool russian = offer::russian();
-    text.write(russian ? L"МЕНЮ P3R" : L"P3R MENU", heading, 116, 22, 400, 46, 0xffffff);
-    text.write(view.versions, small, 112, 70, 420, 19, palette->light);
+inline void write(TextWriter &text, const View &view, double age) {
+    const TextWriter::Style heading = {62, 62, true, false, false, true}, small = {14, 19, false, false, false}, hint = {15, 21, false, true, false},
+                            strong = {15, 20, true, true, false}, option = {15, 21, true, false, true, true};
+    const bool russian = offer::russian();
+    const float shown = entrance(age, 0);
+    text.place({1, -rise, -lean, 1, originX, originY});
+    text.write(russian ? L"МЕНЮ" : L"MENU", heading, 160 - (1 - shown) * 60, -5, 300, 62, palette->accent, shown);
+    text.write(view.versions, small, 2, 57, 420, 19, palette->light, shown);
+
     for (int item = 0; item < count; item++) {
-        float top = rowTop(item);
-        bool selected = item == view.selected, dim = item == switchBuild && view.other.empty();
-        UINT32 color = selected ? dim ? palette->selectedOffText : palette->night : dim ? palette->offText : 0xffffff;
-        text.write(russian ? items[item].russian : items[item].english, row, edgeAt(top) + 30, top + 5, 330, 26, color);
+        const float top = rowTop(item), cover = coverage(view, item), alpha = entrance(age, item), slide = (1 - alpha) * -60;
+        const bool covered = cover > .5f, dim = item == switchBuild && view.other.empty();
+        const TextWriter::Style row = {20 + 4 * cover, 28, true, false, false, true};
+        UINT32 color = covered ? dim ? palette->selectedOffText : palette->night : dim ? palette->offText : 0xffffff;
+        text.write(russian ? items[item].russian : items[item].english, row, slide + 8 * cover, top + 4, item <= paletteRow ? 360 : 480, 28, color, alpha);
+        if (item > paletteRow) {
+            continue;
+        }
+        const int options = optionCount(item), active = activeOption(view, item);
+        const float step = optionsWidth / options;
+        for (int index = 0; index < options; index++) {
+            std::wstring name = index ? russian ? L"ВЫКЛ" : L"OFF" : russian ? L"ВКЛ" : L"ON";
+            if (item == paletteRow) {
+                name.assign(palettes[index].word, palettes[index].word + strlen(palettes[index].word));
+            }
+            bool off = item < toggles && !view.on[item];
+            UINT32 chosen = covered || off ? 0xffffff : palette->night;
+            text.write(name, option, optionsLeft + index * step + slide, top + 7, step, 21, index == active ? chosen : covered ? palette->selectedOffText : palette->offText, alpha);
+        }
     }
-    const TextWriter::Style value = {18, 26, true, false, true};
-    std::wstring name(palette->word, palette->word + strlen(palette->word));
-    text.write(name, value, edgeAt(rowTop(paletteRow)) + 361, rowTop(paletteRow) + 5, 60, 26, view.selected == paletteRow ? palette->night : 0xffffff);
 
     const Item &item = items[view.selected];
     std::wstring about = russian ? item.russianHint : item.englishHint;
@@ -156,7 +217,7 @@ inline void write(TextWriter &text, const View &view) {
                                    : (russian ? L"Перезапустит Discord в сборке " : L"Restarts Discord with build ") + view.other +
                                          (russian ? L". Пригодится, если новая работает плохо." : L". Useful when the new one misbehaves.");
     }
-    text.write(about, hint, 548, 270, 170, 130, 0xffffff);
-    text.write(view.status, strong, 528, 402, 180, 88, palette->light);
+    text.write(about, hint, 534, 384, 264, 86, 0xffffff, shown);
+    text.write(view.status, strong, 530, 486, 264, 60, palette->night, shown);
 }
 } // namespace menu

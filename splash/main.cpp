@@ -737,7 +737,7 @@ int showMenu() {
         GetCursorPos(&cursor);
         overlay.move({area.left, area.top});
         int pointed = itemAt((cursor.x - area.left) / scale, (cursor.y - area.top) / scale);
-        int before = view.selected;
+        int direct = menuClicked ? paletteAt((cursor.x - area.left) / scale, (cursor.y - area.top) / scale) : -1, before = view.selected;
         // The arrow keys keep their choice until the mouse moves.
         if (pointed >= 0 && (cursor.x != pointer.x || cursor.y != pointer.y || menuClicked)) {
             view.selected = pointed;
@@ -762,7 +762,7 @@ int showMenu() {
         menuClicked = false;
         menuKey = 0;
         if (chosen) {
-            choose(view.selected, back ? -1 : 1);
+            choose(view.selected, direct >= 0 ? direct - (int)(palette - palettes) : back ? -1 : 1);
         }
 
         double time = now(), passed = time - last;
@@ -779,9 +779,7 @@ int showMenu() {
                     draw(graphics, view, age);
                 },
                 [&](HDC canvas, SIZE area) {
-                    if (age > textDelay) {
-                        writer.draw(canvas, area, scale, [&](TextWriter &text) { write(text, view); });
-                    }
+                    writer.draw(canvas, area, scale, [&](TextWriter &text) { write(text, view, age); });
                 });
             stale = false;
         }

@@ -90,7 +90,8 @@ inline void word(Graphics &g, const char *letters, float x, float y, float size,
     }
 }
 
-inline void moon(Graphics &g, double time) {
+/** The hour hand ends at `hour`. */
+inline void moon(Graphics &g, double time, double hour = 0) {
     double rise = easeOut(span(time, .25, 1.15));
     float x = 598, y = 176 + (float)(1 - rise) * 260, radius = 92;
 
@@ -116,14 +117,14 @@ inline void moon(Graphics &g, double time) {
 
     // The moon is a clock whose hands meet at midnight.
     double show = span(time, .5, .8);
-    for (int hour = 0; hour < 12; hour++) {
-        double angle = hour * pi / 6;
-        float inner = hour % 3 ? 78.f : 70.f, direction[] = {(float)sin(angle), (float)-cos(angle)};
-        Pen tick(rgba(palette->tick, show), hour % 3 ? 2.f : 4.f);
+    for (int mark = 0; mark < 12; mark++) {
+        double angle = mark * pi / 6;
+        float inner = mark % 3 ? 78.f : 70.f, direction[] = {(float)sin(angle), (float)-cos(angle)};
+        Pen tick(rgba(palette->tick, show), mark % 3 ? 2.f : 4.f);
         g.DrawLine(&tick, x + direction[0] * inner, y + direction[1] * inner, x + direction[0] * 85, y + direction[1] * 85);
     }
     double swing = 1 - easeOut(span(time, .5, 1.5));
-    const float hands[][3] = {{(float)(-swing * pi / 2), 42, 7}, {(float)(-swing * pi * 4), 64, 4}};
+    const float hands[][3] = {{(float)(hour * pi / 6 - swing * pi / 2), 42, 7}, {(float)(-swing * pi * 4), 64, 4}};
     for (auto &hand : hands) {
         Pen pen(rgba(palette->hand, show), hand[2]);
         pen.SetStartCap(LineCapRound);
